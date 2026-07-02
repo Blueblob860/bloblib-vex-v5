@@ -132,12 +132,13 @@ impl Chassis {
         if let Err(e) = sensors.imu.as_mut().unwrap().calibrate().await {
             eprintln!("Calibration Failed with Error: {e} in");
             controller.try_set_text("Calibration Failed!", 3, 1).ok();
+            sensors.imu_calibrated = false;
             drop(sensors);
             drop(controller);
             return false;
         }
         let time = calibration_start.elapsed().as_secs_f64();
-        self.sensors.write().await.imu_calibrated = true;
+        sensors.imu_calibrated = true;
         println!("Calibration Succeeded in {time:.2} Seconds!");
         controller.try_set_text(format!("Calibrated in {time:.2}"), 3, 1).ok();
         

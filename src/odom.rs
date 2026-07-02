@@ -285,16 +285,17 @@ impl OdomLoop {
         };
         
         let now = Instant::now();
-        let dt = self.prev_update.elapsed().as_secs_f64() * 0.001;
+        let dt = self.prev_update.elapsed().as_secs_f64();
         self.prev_update = now;
+        let ema_factor = 1.0 - 50.0 * dt;
 
-        self.speed.x = ema((self.pose.x - prev_pose.x) / dt, self.speed.x, 0.95);
-        self.speed.y = ema((self.pose.y - prev_pose.y) / dt, self.speed.y, 0.95);
-        self.speed.theta = ema((self.pose.theta - prev_pose.theta) / dt, self.speed.theta, 0.95);
+        self.speed.x = ema((self.pose.x - prev_pose.x) / dt, self.speed.x, ema_factor);
+        self.speed.y = ema((self.pose.y - prev_pose.y) / dt, self.speed.y, ema_factor);
+        self.speed.theta = ema((self.pose.theta - prev_pose.theta) / dt, self.speed.theta, ema_factor);
 
-        self.local_speed.x = ema(delta_lx / dt, self.local_speed.x, 0.95);
-        self.local_speed.y = ema(delta_ly / dt, self.local_speed.y, 0.95);
-        self.local_speed.theta = ema(delta_heading / dt, self.local_speed.theta, 0.95);
+        self.local_speed.x = ema(delta_lx / dt, self.local_speed.x, ema_factor);
+        self.local_speed.y = ema(delta_ly / dt, self.local_speed.y, ema_factor);
+        self.local_speed.theta = ema(delta_heading / dt, self.local_speed.theta, ema_factor);
     }
 
     pub(crate) async fn odom_loop(odom_task: Rc<RwLock<OdomLoop>>) -> Task<()> {
