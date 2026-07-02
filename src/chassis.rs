@@ -70,9 +70,12 @@ impl ControllerCurve {
     }
 
     pub fn curve(&self, input: f64) -> f64 {
-        let sius = 1.0 / (self.gain.powf(1.0 - self.deadband - 1.0) * (1.0 - self.deadband));
-        let iu = self.gain.powf(input.abs() - self.deadband - 1.0) * (input.abs() - self.deadband) * sius;
-        (1.0 - self.min_output) / 1.0 * iu - self.min_output
+        if input.abs() < self.deadband { return 0.0; }
+        let g = input.abs() - self.deadband;
+        let gs: f64 = 1.0 - self.deadband;
+        let i = self.gain.powf(g - 1.0) * g * input.signum();
+        let is: f64 = self.gain.powf(gs - 1.0) * gs;
+        (1.0 - self.min_output) * (i * 1.0 / is) + self.min_output * input.signum()
     }
 }
 
