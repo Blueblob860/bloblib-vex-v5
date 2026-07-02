@@ -72,7 +72,7 @@ impl Pid {
 
     pub fn update(&mut self, error: f64) -> f64 {
         let now = Instant::now();
-        let dt = self.prev_pid_update.elapsed().as_secs_f64() / 1000.0;
+        let dt = self.prev_pid_update.elapsed().as_secs_f64() * 1000.0;
         self.prev_pid_update = now;
         self.integral += error * dt * 10.0;
         if (error.signum() != self.prev_err.signum() && self.sign_flip_reset)
@@ -92,15 +92,16 @@ impl Pid {
     }
 
     pub fn slew(&mut self, target: f64) -> f64 {
+        if self.slew == 0.0 { return target; }
         let now = Instant::now();
-        let dt = self.prev_slew_update.elapsed().as_secs_f64() / 1000.0;
+        let dt = self.prev_slew_update.elapsed().as_secs_f64() * 1000.0;
         self.prev_slew_update = now;
 
         let mut change = target - self.prev_err;
         if change == 0.0 {
             return target;
-        } else if change.abs() / dt > self.slew {
-            change = change.signum() * self.slew;
+        } else if change.abs() > self.slew * dt * 10.0 {
+            change = change.signum() * self.slew * dt * 10.0;
         };
         self.prev_err + change
     }
