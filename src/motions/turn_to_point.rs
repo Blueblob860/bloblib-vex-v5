@@ -1,5 +1,6 @@
 use core::f64;
-use vexide::smart::motor::{BrakeMode, MotorControl};
+use std::time::Duration;
+use vexide::{smart::motor::{BrakeMode, MotorControl}, time::sleep};
 
 use crate::{chassis::Chassis, motions::turn_to_heading::{AngularDirection, DriveSide, TurnToHeading, TurnToHeadingParams}};
 
@@ -48,6 +49,8 @@ impl Chassis {
             if motor_power.is_none() { break; }
             let motor_power = motor_power.unwrap();
             self.tank(motor_power, -motor_power, true).await;
+
+            sleep(Duration::from_millis(10)).await;
         }
 
         self.end_motion(motion_start).await;
@@ -98,6 +101,8 @@ impl Chassis {
                 else { &mut dt.right_motors })
                 .iter_mut().for_each(|m| { m.brake(BrakeMode::Hold).ok(); });
             drop(dt);
+
+            sleep(Duration::from_millis(10)).await;
         }
 
         self.set_brake_mode(brake_mode).await;

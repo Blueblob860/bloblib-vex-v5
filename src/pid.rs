@@ -74,10 +74,10 @@ impl Pid {
         let now = Instant::now();
         let dt = self.prev_pid_update.elapsed().as_secs_f64() / 1000.0;
         self.prev_pid_update = now;
-        self.integral += error;
+        self.integral += error * dt * 10.0;
         if (error.signum() != self.prev_err.signum() && self.sign_flip_reset)
             || error.abs() > self.windup_range && self.windup_range != 0.0 { self.integral = 0.0; }
-        let derivative = (error - self.prev_err) / dt;
+        let derivative = (error - self.prev_err) / dt * 10.0;
         self.prev_err = error;
         self.kp * error + self.ki * self.integral + self.kd * derivative
     }
