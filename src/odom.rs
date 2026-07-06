@@ -7,9 +7,9 @@ use crate::{chassis::{Drivetrain, Sensors}, math::ema, tracking_wheel::Encoder};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Pose {
-    pub x: f64,
-    pub y: f64,
-    pub theta: f64,
+    pub x: f64 = 0.0,
+    pub y: f64 = 0.0,
+    pub theta: f64 = 0.0,
 }
 
 impl Add for Pose {
@@ -82,11 +82,11 @@ impl Pose {
     }
 
     pub fn distance(&self, other: Pose) -> f64 {
-        (other.x - self.x).hypot(other.y - self.y)
+        (self.x - other.x).hypot(self.y - other.y)
     }
 
     pub fn angle(&self, other: Pose) -> f64 {
-        (other.y - self.y).atan2(other.x - self.x)
+        (other.x - self.x).atan2(other.y - self.y)
     }
 
     pub fn rotate(&self, theta: f64) -> Pose {
@@ -98,12 +98,12 @@ impl Pose {
     }
 
     pub fn curvature(&self, other: Pose) -> f64 {
-        let side = crate::math::sign(self.theta.sin() * (other.x - self.x) - self.theta.cos() * (other.y - self.y));
+        let side = (self.theta.sin() * (other.x - self.x) - self.theta.cos() * (other.y - self.y)).signum();
         let a = self.theta.tan();
         let c = a * self.x - self.y;
         let x = (-a * other.x + other.y + c) / ((a * a) + 1.0).sqrt();
-        let d = self.distance(other);
-        side * 2.0 * x / (d * d)
+        let d = self.distance(other).max(1E-6);
+        side * ((2.0 * x) / (d * d))
     }
 }
 
@@ -148,21 +148,21 @@ impl OdomLoop {
 
     pub(crate) fn get_pose(&self, local: bool, radians: bool, standard_pos: bool) -> Pose {
         let mut pose = if local { self.local_pose } else { self.pose };
-        if standard_pos { pose.theta = f64::consts::PI - pose.theta; }
+        if standard_pos { pose.theta = f64::consts::TAU - pose.theta; }
         if !radians { pose.theta = pose.theta.to_degrees(); }
         pose
     }
 
     pub(crate) fn set_pose(&mut self, pose: Pose, local: bool, radians: bool, standard_pos: bool) {
         let mut new_pose = pose;
-        if standard_pos { new_pose.theta = -(f64::consts::PI - new_pose.theta); }
-        if !radians { new_pose.theta = new_pose.theta.to_radians(); }
+        if standard_pos { new_pose.theta = -(f64::consts::TAU - new_pose.theta); }
+        if !radians { new_pose.theta = new_pose.theta.to_degrees(); }
         if local { self.local_pose = new_pose; } else { self.pose = new_pose; }
     }
 
     pub(crate) fn get_speed(&self, local: bool, radians: bool, standard_pos: bool) -> Pose {
         let mut speed = if local { self.local_speed } else { self.speed };
-        if standard_pos { speed.theta = f64::consts::PI - speed.theta; }
+        if standard_pos { speed.theta = f64::consts::TAU - speed.theta; }
         if !radians { speed.theta = speed.theta.to_degrees(); }
         speed
     }
@@ -183,15 +183,20 @@ impl OdomLoop {
     }
 
     pub async fn update(&mut self) {
+        let now = Instant::now();
+        let dt = self.prev_update.elapsed().as_secs_f64();
+        self.prev_update = now;
+
         // Update all sensors
         let sensors = self.sensors.read().await;
-        let ld = self.drivetrain.read().await.left_motors.position().unwrap_or(Angle::from_radians(self.prev_left_drive)).as_radians();
-        let rd = self.drivetrain.read().await.right_motors.position().unwrap_or(Angle::from_radians(self.prev_right_drive)).as_radians();
-        let v1 = if let Some(v1) = &sensors.vertical_1 { v1.get_distance_traveled().unwrap_or(self.prev_vertical1) } else { 0.0 };
-        let v2 = if let Some(v2) = &sensors.vertical_2 { v2.get_distance_traveled().unwrap_or(self.prev_vertical2) } else { 0.0 };
-        let h1 = if let Some(h1) = &sensors.horizontal_1 { h1.get_distance_traveled().unwrap_or(self.prev_horizontal1) } else { 0.0 };
-        let h2 = if let Some(h2) = &sensors.horizontal_2 { h2.get_distance_traveled().unwrap_or(self.prev_horizontal2) } else { 0.0 };
-        let imu = if let Some(imu) = &sensors.imu { if let Ok(heading) = imu.rotation() { heading.as_radians().mul(sensors.imu_scaler.unwrap_or(1.0).rem_euclid(f64::consts::TAU)) } else { self.prev_imu } } else { 0.0 };
+        let drive = self.drivetrain.read().await;
+        let ld = drive.left_motors.position().unwrap_or(Angle::ZERO).as_radians() * drive.rpm * drive.wheel_size / 2.0;
+        let rd = drive.right_motors.position().unwrap_or(Angle::ZERO).as_radians() * drive.rpm * drive.wheel_size / 2.0;
+        let v1 = if let Some(v1) = &sensors.vertical_1 { v1.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
+        let v2 = if let Some(v2) = &sensors.vertical_2 { v2.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
+        let h1 = if let Some(h1) = &sensors.horizontal_1 { h1.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
+        let h2 = if let Some(h2) = &sensors.horizontal_2 { h2.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
+        let imu = if let Some(imu) = &sensors.imu { if let Ok(heading) = imu.rotation() { heading.as_radians().mul(sensors.imu_scaler.rem_euclid(f64::consts::TAU)) } else { 0.0 } } else { 0.0 };
 
         // Calculate Deltas
         let delta_ld = ld - self.prev_left_drive;
@@ -217,7 +222,7 @@ impl OdomLoop {
         // - Dual Verticals
         // - IMU
         // - Drivetrain Motors
-        let mut heading = self.pose.x;
+        let mut heading = self.pose.theta;
         // Try with the two horizontal sensors first
         if sensors.horizontal_1.is_some() && sensors.horizontal_2.is_some() {
             heading -= (delta_h1 - delta_h2) / (sensors.horizontal_1.as_ref().unwrap().get_offset() - sensors.horizontal_2.as_ref().unwrap().get_offset());
@@ -259,7 +264,7 @@ impl OdomLoop {
             }
         } else {
             let drive = self.drivetrain.read().await;
-            delta_v = (delta_ld + delta_rd) / 2.0 * drive.wheel_size / drive.drive_gear_ratio;
+            delta_v = (delta_ld + delta_rd) / 2.0;
             drop(drive);
         }
 
@@ -267,8 +272,8 @@ impl OdomLoop {
         let (delta_lx, delta_ly) = if delta_heading == 0.0 {
             (delta_h, delta_v)
         } else {
-            ( 2.0 * delta_heading.mul(0.5).sin() * delta_h / (delta_heading + h_offset),
-              2.0 * delta_heading.mul(0.5).sin() * delta_v / (delta_heading + v_offset) )
+            ( 2.0 * (delta_heading / 2.0).sin() * delta_h / (delta_heading + h_offset),
+              2.0 * (delta_heading / 2.0).sin() * delta_v / (delta_heading + v_offset) )
         };
 
         // Update pose and local (last reset) pose
@@ -276,17 +281,17 @@ impl OdomLoop {
         self.pose = self.pose + Pose {
             x: delta_lx * -avg_heading.cos() + delta_ly * avg_heading.sin(),
             y: delta_lx * avg_heading.sin() + delta_ly * avg_heading.cos(),
-            theta: heading
+            theta: 0.0
         };
+        self.pose.theta = heading;
         self.local_pose = self.local_pose + Pose {
             x: delta_lx * -avg_local_heading.cos() + delta_ly * avg_local_heading.sin(),
             y: delta_lx * avg_local_heading.sin() + delta_ly * avg_local_heading.cos(),
-            theta: self.local_pose.theta + delta_heading
+            theta: 0.0
         };
+        self.local_pose.theta += delta_heading;
+        print!("({:.3},{:.3},{:.1}),", self.pose.x, self.pose.y, self.pose.theta.to_degrees());
         
-        let now = Instant::now();
-        let dt = self.prev_update.elapsed().as_secs_f64();
-        self.prev_update = now;
         let ema_factor = 1.0 - 50.0 * dt;
 
         self.speed.x = ema((self.pose.x - prev_pose.x) / dt, self.speed.x, ema_factor);
@@ -302,8 +307,10 @@ impl OdomLoop {
         if odom_task.read().await.running { return vexide::prelude::spawn( async move {} ); }
         odom_task.write().await.running = true;
         vexide::prelude::spawn(async move {
-            odom_task.write().await.update().await;
-            sleep(Duration::from_millis(10)).await;
+            loop {
+                odom_task.write().await.update().await;
+                sleep(Duration::from_millis(10)).await;
+            }
         })
     }
 }

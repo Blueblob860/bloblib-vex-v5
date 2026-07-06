@@ -108,7 +108,7 @@ impl Chassis {
         loop {
             // Update our current pose and the distance completion variable
             // This shouldn't change at all since we are just turning
-            pose = self.update_distance(pose, params.local).await;
+            pose = self.update_distance(pose, params.local, false, false).await;
 
             // Check if the angular PID settled
             let mut angular = self.angular.write().await;
@@ -164,7 +164,7 @@ impl Chassis {
 
         loop {
             // Update the distance completion variable
-            pose = self.update_distance(pose, params.local).await;
+            pose = self.update_distance(pose, params.local, false, false).await;
 
             // Check if the angular PID has settled
             let mut angular = self.angular.write().await;

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use vexide::time::sleep;
 
-use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::AngularDirection, odom::Pose};
+use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::AngularDirection, odom::Pose, timer::Timer};
 
 /// Extra parameters for Move to Pose
 #[derive(Debug, Default, Clone, Copy)]
@@ -18,6 +18,10 @@ pub struct MoveToPoseParams {
     // pub g_lead: f64 = 1.0
     /// Maximum speed the robot will travel at
     pub max_speed: f64 = 1.0,
+    /// The range that the robot will start settling to the target point
+    pub close_range: f64 = 4.0,
+    /// Max speed that the robot can go when settling
+    pub max_settling_speed: f64 = 0.5,
     /// Minimum speed the robot will travel at, enables motion chaining when != 0
     pub min_speed: f64 = 0.0,
     /// Range at which the boomerang controller should exit at when motion chaining, in inches
@@ -57,46 +61,47 @@ impl Chassis {
         params.horizontal_drift = Some(params.horizontal_drift.unwrap_or(self.drivetrain.read().await.horizontal_drift));
 
         // State variables
+        let mut pose = self.get_pose(params.local, true, false).await;
+        let mut timer = Timer::new(timeout);
         let mut close = false;
         let mut linear_settled = false;
         let mut prev_same_side = false;
         let mut prev_linear_out: f64 = 0.0;
-        let mut last_pose = self.get_pose(params.local, false, false).await;
 
         loop {
             // Update distance completion variable and get the current pose
-            last_pose = self.update_distance(last_pose, false).await;
+            pose = self.update_distance(pose, params.local, true, false).await;
 
             // Get a lock on the Linear and Angular PIDs
             let mut linear = self.linear.write().await;
             let mut angular = self.angular.write().await;
-        
+            
             // Exit if we satisfy the exit conditions, exceeded the time limit or
             // the motion has been canceled prematurely
-            if (close && (linear_settled && angular.small_exit.get_exit() && angular.large_exit.get_exit())) ||
-              motion_start.as_ref().unwrap().elapsed().as_secs_f64() * 1000.0 >= timeout ||
-              !self.motion_running.lock().await.0 {
+            if (close && linear_settled && (angular.small_exit.get_exit() || angular.large_exit.get_exit())) ||
+              timer.is_done() || !self.motion_running.lock().await.0 {
                 drop(linear); drop(angular); break;
             }
             
             // Calculate distance to the target point
-            let pose = self.get_pose(params.local, true, true).await;
             let dist_target = pose.distance(target);
-        
+            
             // Check if the robot is close enough to the target to start settling
-            if dist_target < 7.5 && !close {
+            if dist_target < params.close_range && !close {
                 close = true;
-                params.max_speed = prev_linear_out.abs().max(60.0/127.0);
+                params.max_speed = prev_linear_out.abs().min(params.max_settling_speed);
             }
-        
+            
             // Check if the Linear PID has settled
             if linear.large_exit.get_exit() && linear.small_exit.get_exit() { linear_settled = true; }
-        
+
             // Calculate the carrot point position
-            let carrot = if close { target } else { target - Pose::new(target.theta.cos(), target.theta.sin(), 0.0) * params.f_lead * dist_target };
-        
+            let carrot = if close { target } else { target - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * params.f_lead * dist_target };
+            //print!("({:.3},{:.3}),", carrot.x, carrot.y);
+
             // Check if the robot is on the same side as the carrot point
-            let robot_side = (pose.y - target.y) * -target.theta.sin() <= (pose.x - target.x) * target.theta.cos() + params.early_exit_range;
+            let robot_side =
+                (pose.y - target.y) * -target.theta.sin() <= (pose.x - target.x) * target.theta.cos() + params.early_exit_range;
             let carrot_side = (carrot.y - target.y) * -target.theta.sin() <=
                                     (carrot.x - target.x) * target.theta.cos() + params.early_exit_range;
             let same_side = robot_side == carrot_side;
@@ -106,14 +111,15 @@ impl Chassis {
         
             // Calculate error
             let adjusted_robot_theta = if params.forwards { pose.theta } else { pose.theta + f64::consts::PI };
-            let angular_error = if close { angle_error(adjusted_robot_theta, target.theta, true, AngularDirection::Auto) } else { angle_error(adjusted_robot_theta, pose.angle(carrot), true, AngularDirection::Auto) };
+            let angular_error =
+                if close { -angle_error(adjusted_robot_theta, target.theta, true, AngularDirection::Auto) }
+                else { -angle_error(adjusted_robot_theta, pose.angle(carrot), true, AngularDirection::Auto) };
             let mut linear_error = pose.distance(carrot);
-            // Only cosine scale when settling
-            // Multiply by the sign of cosine otherwise
-            // because max_slip_speed takes care of linear_out
-            if !close { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos(); }
-            else { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos().signum(); }
-        
+            // Only cosine scale when settling, multiply by the sign of cosine
+            // otherwise because max_slip_speed takes care of linear_out
+            if close { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos(); }
+                else { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos().signum(); }
+
             // Update exit conditions
             linear.small_exit.update(linear_error);
             linear.large_exit.update(linear_error);
@@ -122,15 +128,15 @@ impl Chassis {
         
             // Get output from PIDs
             let mut linear_out = linear.update(linear_error);
-            let mut angular_out = angular.update(angular_error.to_degrees());
-        
+            let mut angular_out = angular.update(angular_error);
+            
             // Apply restrictions on angular and linear speed
             angular_out = angular_out.clamp(-params.max_speed, params.max_speed);
             linear_out = linear_out.clamp(-params.max_speed, params.max_speed);
-        
+            
             // Constrain linear output by max acceleration (slew)
             if !close { linear_out = linear.slew(linear_out) };
-        
+            
             // Constrain linear output by the max speed it can travel at without slipping
             let radius = 1.0 / pose.curvature(carrot).abs();
             let max_slip_speed = (params.horizontal_drift.unwrap() * radius * 9.8).sqrt();
@@ -138,22 +144,23 @@ impl Chassis {
             // Prioritize angular movement over linear movement
             let overturn = angular_out.abs() + linear_out.abs() - params.max_speed;
             if overturn > 0.0 { linear_out -= if linear_out > 0.0 { overturn } else { -overturn }; }
-        
+
             // Prevent moving in the wrong direction
             if params.forwards && !close { linear_out = linear_out.max(0.0); }
-            else if !close { linear_out = linear_out.min(0.0); }
+            else if !params.forwards && !close { linear_out = linear_out.min(0.0); }
         
             // Constrain linear output by the minimum speed
             if params.forwards && linear_out < params.min_speed.abs() && linear_out > 0.0 { linear_out = params.min_speed.abs() };
             if !params.forwards && -linear_out < params.min_speed.abs() && linear_out < 0.0
                 { linear_out = -params.min_speed.abs(); }
+
             prev_linear_out = linear_out;
         
             // Clamp the output to [0.0, 1.0] to prevent oversaturating the motors
             let mut left_power = linear_out + angular_out;
             let mut right_power = linear_out - angular_out;
-            let ratio = left_power.abs().max(right_power.abs()) / params.max_speed;
-            if ratio > 1.0 {
+            let ratio = left_power.abs().max(right_power.abs());
+            if ratio > params.max_speed.min(1.0) {
                 left_power /= ratio;
                 right_power /= ratio;
             }

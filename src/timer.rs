@@ -5,7 +5,7 @@ use vexide::time::sleep;
 pub struct Timer {
     period: f64,
     elapsed: f64,
-    start: Instant,
+    last: Instant,
     paused: bool
 }
 
@@ -14,16 +14,16 @@ impl Timer {
         Self {
             period: time,
             elapsed: 0.0,
-            start: Instant::now(),
+            last: Instant::now(),
             paused: false,
         }
     }
 
     fn update(&mut self) {
         if !self.paused {
-            self.elapsed += self.start.elapsed().as_secs_f64() * 1000.0;
-            self.start = Instant::now();
+            self.elapsed += self.last.elapsed().as_secs_f64() * 1000.0;
         }
+        self.last = Instant::now();
     }
 
     pub fn get_time_set(&mut self) -> f64 {
@@ -58,16 +58,16 @@ impl Timer {
 
     pub fn reset(&mut self) {
         self.elapsed = 0.0;
-        self.start = Instant::now();
+        self.last = Instant::now();
     }
 
     pub fn pause(&mut self) {
-        if !self.paused { self.start = Instant::now(); }
+        if !self.paused { self.last = Instant::now(); }
         self.paused = true;
     }
 
     pub fn resume(&mut self) {
-        if self.paused { self.start = Instant::now(); }
+        if self.paused { self.last = Instant::now(); }
         self.paused = false;
     }
 

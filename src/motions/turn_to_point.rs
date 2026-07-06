@@ -32,7 +32,7 @@ impl Chassis {
         let mut turn_state = TurnToHeading { params: params.into(), ..Default::default() };
 
         loop {
-            pose = self.update_distance(pose, params.local).await;
+            pose = self.update_distance(pose, params.local, false, false).await;
 
             let mut angular = self.angular.write().await;
             let angular_settled = angular.small_exit.get_exit() && angular.large_exit.get_exit();
@@ -78,7 +78,7 @@ impl Chassis {
         let mut turn_state = TurnToHeading { params: params.into() , ..Default::default() };
 
         loop {
-            pose = self.update_distance(pose, params.local).await;
+            pose = self.update_distance(pose, params.local, false, false).await;
 
             let mut angular = self.angular.write().await;
             let angular_settled = angular.small_exit.get_exit() && angular.large_exit.get_exit();

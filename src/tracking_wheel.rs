@@ -38,7 +38,15 @@ impl Encoder for Motor {
     type Error = PortError;
 
     fn position(&self) -> Result<Angle, Self::Error> {
-        self.position()
+        #[cfg(target_os="vexos")]
+        return self.position();
+        #[cfg(not(target_os="vexos"))]
+        return Ok({
+            use crate::opcontrol::DRIVE_POS;
+            use vexide::smart::SmartDevice;
+
+            Angle::from_degrees(DRIVE_POS.lock_blocking()[self.port_number() as usize - 1])
+        });
     }
 
     fn encoder_type(&self) -> EncoderType {
@@ -54,7 +62,16 @@ impl Encoder for Motor {
     }
 
     fn reset(&mut self) -> Result<(), Self::Error> {
-        self.reset_position()
+        #[cfg(target_os="vexos")]
+        return self.reset_position();
+        #[cfg(not(target_os="vexos"))]
+        return {
+            use crate::opcontrol::DRIVE_POS;
+            use vexide::smart::SmartDevice;
+
+            DRIVE_POS.lock_blocking()[self.port_number() as usize - 1] = 0.0;
+            Ok(())
+        };
     }
 }
 

@@ -1,7 +1,7 @@
 use core::f64;
 use std::{rc::Rc, time::{Duration, Instant}};
 
-use vexide::{prelude::{Controller, InertialSensor, Motor}, smart::motor::BrakeMode, sync::{Mutex, MutexGuard, RwLock}, task::Task};
+use vexide::{prelude::{Controller, InertialSensor, Motor}, smart::motor::BrakeMode, sync::{Mutex, MutexGuard, RwLock}, task::Task, time::sleep};
 
 use crate::{odom::{OdomLoop, Pose}, pid::Pid, tracking_wheel::{Encoder, TrackingWheel}};
 
@@ -10,13 +10,13 @@ pub struct Drivetrain {
     pub right_motors: Vec<Motor>,
     pub track_width: f64,
     pub wheel_size: f64,
-    pub drive_gear_ratio: f64,
+    pub rpm: f64,
     pub horizontal_drift: f64,
 }
 
 impl Drivetrain {
-    pub fn new(left_motors: Vec<Motor>, right_motors: Vec<Motor>, track_width: f64, wheel_size: f64, drive_gear_ratio: f64, horizontal_drift: f64) -> Self {
-        Self { left_motors, right_motors, track_width, wheel_size, drive_gear_ratio, horizontal_drift }
+    pub fn new(left_motors: Vec<Motor>, right_motors: Vec<Motor>, track_width: f64, wheel_size: f64, rpm: f64, horizontal_drift: f64) -> Self {
+        Self { left_motors, right_motors, track_width, wheel_size, rpm, horizontal_drift }
     }
 }
 
@@ -27,33 +27,13 @@ pub struct Sensors {
     pub horizontal_1: Option<TrackingWheel>,
     pub horizontal_2: Option<TrackingWheel>,
     pub imu: Option<InertialSensor>,
-    pub imu_scaler: Option<f64>,
-    pub imu_calibrated: bool,
+    pub imu_scaler: f64 = 1.0,
+    pub imu_calibrated: bool = false,
 }
 
 impl Sensors {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn vert1(&mut self, vertical_1: TrackingWheel) -> &mut Self {
-        self.vertical_1 = Some(vertical_1); self
-    }
-
-    pub fn vert2(&mut self, vertical_2: TrackingWheel) -> &mut Self {
-        self.vertical_2 = Some(vertical_2); self
-    }
-
-    pub fn hori1(&mut self, horizontal_1: TrackingWheel) -> &mut Self {
-        self.horizontal_1 = Some(horizontal_1); self
-    }
-
-    pub fn hori2(&mut self, horizontal_2: TrackingWheel) -> &mut Self {
-        self.horizontal_2 = Some(horizontal_2); self
-    }
-
-    pub fn imu(&mut self, imu: InertialSensor, scaler: f64) -> &mut Self {
-        self.imu = Some(imu); self.imu_scaler = Some(scaler); self
     }
 }
 
@@ -126,6 +106,7 @@ impl Chassis {
 
     pub async fn calibrate_imu(&mut self) -> bool {
         let mut sensors = self.sensors.write().await;
+        if sensors.imu.is_none() { return false; }
         let mut controller = self.controller.write().await;
         
         println!("Calibrating IMU");
@@ -154,7 +135,6 @@ impl Chassis {
         if calibrate_imu {
             for _ in 0..5 {
                 if self.calibrate_imu().await {
-                    self.controller.write().await.try_rumble(".").ok();
                     break;
                 };
             }
@@ -196,24 +176,26 @@ impl Chassis {
 
     pub async fn wait_until_distance(&self, distance: f64) {
         loop {
-            if *self.dist_travelled.read().await > distance { return; }
-            vexide::prelude::sleep(Duration::from_millis(5)).await;
+            let dist_travelled = *self.dist_travelled.read().await;
+            if dist_travelled > distance || dist_travelled == -1.0 { return; }
+            vexide::prelude::sleep(Duration::from_millis(10)).await;
         }
     }
 
     pub async fn wait_until_angle(&self, angle: f64, local: bool, radians: bool, standard_pos: bool) {
         loop {
-            if (self.get_pose(local, radians, standard_pos).await.theta - angle).abs() < 0.2 {
+            if (self.get_pose(local, radians, standard_pos).await.theta - angle).abs() < 0.2
+              || *self.dist_travelled.read().await == -1.0 {
                 return;
             }
-            vexide::prelude::sleep(Duration::from_millis(5)).await;
+            vexide::prelude::sleep(Duration::from_millis(10)).await;
         }
     }
 
     pub async fn wait_until_done(&self) {
         loop {
-            if *self.dist_travelled.read().await != -1.0 { return; }
-            vexide::prelude::sleep(Duration::from_millis(5)).await;
+            if *self.dist_travelled.read().await == -1.0 { return; }
+            vexide::prelude::sleep(Duration::from_millis(10)).await;
         }
     }
 
@@ -231,8 +213,8 @@ impl Chassis {
         Some(mutex)
     }
 
-    pub async fn update_distance(&mut self, last_pose: Pose, local: bool) -> Pose {
-        let pose = self.get_pose(local, false, false).await;
+    pub async fn update_distance(&mut self, last_pose: Pose, local: bool, radians: bool, standard_pos: bool) -> Pose {
+        let pose = self.get_pose(local, radians, standard_pos).await;
         *self.dist_travelled.write().await += pose.distance(last_pose);
         pose
     }
@@ -247,6 +229,7 @@ impl Chassis {
 
     pub async fn cancel_motion(&mut self) {
         self.motion_running.lock().await.0 = false;
+        sleep(Duration::from_millis(10)).await;
     }
 
     pub async fn cancel_all_motions(&mut self) {
@@ -254,6 +237,7 @@ impl Chassis {
         lock.0 = false;
         lock.1 = false;
         drop(lock);
+        sleep(Duration::from_millis(10)).await;
     }
 
     pub async fn set_brake_mode(&mut self, mode: BrakeMode) {
