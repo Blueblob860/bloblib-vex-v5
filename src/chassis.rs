@@ -10,13 +10,13 @@ pub struct Drivetrain {
     pub right_motors: Vec<Motor>,
     pub track_width: f64,
     pub wheel_size: f64,
-    pub rpm: f64,
+    pub gear_ratio: f64,
     pub horizontal_drift: f64,
 }
 
 impl Drivetrain {
-    pub fn new(left_motors: Vec<Motor>, right_motors: Vec<Motor>, track_width: f64, wheel_size: f64, rpm: f64, horizontal_drift: f64) -> Self {
-        Self { left_motors, right_motors, track_width, wheel_size, rpm, horizontal_drift }
+    pub fn new(left_motors: Vec<Motor>, right_motors: Vec<Motor>, track_width: f64, wheel_size: f64, gear_ratio: f64, horizontal_drift: f64) -> Self {
+        Self { left_motors, right_motors, track_width, wheel_size, gear_ratio, horizontal_drift }
     }
 }
 

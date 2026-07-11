@@ -17,3 +17,4 @@ features = [ "full", "vex-sdk-mock", "vex-sdk-jumptable" ]
 
 [profile.release]
 debug = true
+# opt-level = 2

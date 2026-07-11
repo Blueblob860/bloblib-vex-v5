@@ -12,22 +12,22 @@ struct Robot {
 impl Compete for Robot {
     async fn autonomous(&mut self) {
         //let mut timer = Instant::now();
-        self.chassis.move_to_pose(12.0, 12.0, 0.0, 5000.0, MoveToPoseParams { local: true, .. }).await;
-        self.chassis.move_to_pose(0.0, 0.0, 0.0, 5000.0, MoveToPoseParams { forwards: false, .. }).await;
+        // self.chassis.move_to_pose(12.0, 12.0, 0.0, 5000.0, MoveToPoseParams { local: true, .. }).await;
+        // self.chassis.move_to_pose(0.0, 0.0, 0.0, 5000.0, MoveToPoseParams { forwards: false, .. }).await;
         //println!("Move to Pose roundtrip completed in {}s", timer.elapsed().as_secs_f64());
         //sleep(Duration::from_secs(3)).await;
         //timer = Instant::now();
         // self.chassis.move_to_point(12.0, 0.0, 5000.0, MoveToPointParams { local: true, .. }).await;
-        // self.chassis.move_to_point(0.0, 0.0, 5000.0, MoveToPointParams { local: false, forwards: false, .. }).await;
+        // self.chassis.move_to_point(0.0, 0.0, 5000.0, MoveToPointParams { forwards: false, .. }).await;
         //println!("Move to Point roundtrip completed in {}s", timer.elapsed().as_secs_f64());
         //sleep(Duration::from_secs(3)).await;
         //timer = Instant::now();
-        // self.chassis.swing_to_heading(90.0, DriveSide::Right, 5000.0, TurnToHeadingParams { .. }).await;
-        // self.chassis.swing_to_heading(0.0, DriveSide::Right, 5000.0, TurnToHeadingParams { .. }).await;
+        // self.chassis.swing_to_heading(90.0, DriveSide::Left, 5000.0, TurnToHeadingParams { .. }).await;
+        // self.chassis.swing_to_heading(0.0, DriveSide::Left, 5000.0, TurnToHeadingParams { .. }).await;
         //println!("Turn to Heading roundtrip completed in {}s", timer.elapsed().as_secs_f64());
         //sleep(Duration::from_secs(3)).await;
         //timer = Instant::now();
-        // self.chassis.swing_to_point(10.0, 10.0, DriveSide::Right, 5000.0, TurnToPointParams { .. }).await;
+        self.chassis.swing_to_point(10.0, 10.0, DriveSide::Right, 5000.0, TurnToPointParams { .. }).await;
         // self.chassis.swing_to_point(0.0, 10.0, DriveSide::Right, 5000.0, TurnToPointParams { .. }).await;
         //println!("Turn to Point roundtrip completed in {}s", timer.elapsed().as_secs_f64());
     }
@@ -71,7 +71,7 @@ async fn main(peripherals: Peripherals) {
         ],
         10.6, // Track Width
         2.75, // Wheel Size
-        450.0, // Gear Ratio (600 -> 450)
+        36.0/48.0, // Gear Ratio (600 -> 450)
         8.0 // Horizontal Drift, 8.0 for tractions, 2.0 for omnis
     );
 
@@ -85,9 +85,9 @@ async fn main(peripherals: Peripherals) {
     let mut chassis = Chassis::new(drive, sensors, peripherals.primary_controller);
     
     // Set linear PID
-    chassis.linear = PidBuilder { kp: 25.0, kd: 0.0, large_error_timeout: 1000.0, .. }.into();
+    chassis.linear = PidBuilder { kp: 12.0, kd: 15.0, large_error_timeout: 1000.0, .. }.into();
     // Set angular PID constants
-    chassis.angular = PidBuilder { kp: 70.0, kd: 0.0, large_error_timeout: 1000.0, .. }.into();
+    chassis.angular = PidBuilder { kp: 5.0, kd: 15.0, large_error_timeout: 1000.0, .. }.into();
 
     let mut robot = Robot { chassis };
 

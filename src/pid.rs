@@ -7,7 +7,7 @@ pub struct Pid {
     pub windup_range: f64 = 4.0, pub sign_flip_reset: bool = true,
     pub small_exit: ExitCondition = ExitCondition::new(1.0, 1000.0),
     pub large_exit: ExitCondition = ExitCondition::new(5.0, 4000.0),
-    pub slew: f64 = 12.0,
+    pub slew: f64 = 0.1,
 
     prev_err: f64 = 0.0, prev_slew_err: f64 =  0.0, integral: f64 = 0.0,
     prev_pid_update: Instant, prev_slew_update: Instant,
@@ -79,11 +79,9 @@ impl Pid {
         self.prev_slew_update = now;
 
         let mut corrected = target - self.prev_slew_err;
-        if corrected == 0.0 {
-            return target;
-        } else if corrected.abs() > self.slew * dt {
+        if corrected.abs() > self.slew * dt {
             corrected = self.prev_slew_err + corrected.signum() * self.slew * dt;
-        };
+        } else { corrected = target; };
         self.prev_slew_err = corrected;
         corrected
     }

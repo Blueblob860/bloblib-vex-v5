@@ -190,13 +190,13 @@ impl OdomLoop {
         // Update all sensors
         let sensors = self.sensors.read().await;
         let drive = self.drivetrain.read().await;
-        let ld = drive.left_motors.position().unwrap_or(Angle::ZERO).as_radians() * drive.rpm * drive.wheel_size / 2.0;
-        let rd = drive.right_motors.position().unwrap_or(Angle::ZERO).as_radians() * drive.rpm * drive.wheel_size / 2.0;
+        let ld = drive.left_motors.position().unwrap_or(Angle::ZERO).as_radians() * drive.gear_ratio * drive.wheel_size / 2.0;
+        let rd = drive.right_motors.position().unwrap_or(Angle::ZERO).as_radians() * drive.gear_ratio * drive.wheel_size / 2.0;
         let v1 = if let Some(v1) = &sensors.vertical_1 { v1.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
         let v2 = if let Some(v2) = &sensors.vertical_2 { v2.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
         let h1 = if let Some(h1) = &sensors.horizontal_1 { h1.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
         let h2 = if let Some(h2) = &sensors.horizontal_2 { h2.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
-        let imu = if let Some(imu) = &sensors.imu { if let Ok(heading) = imu.rotation() { heading.as_radians().mul(sensors.imu_scaler.rem_euclid(f64::consts::TAU)) } else { 0.0 } } else { 0.0 };
+        let imu = if let Some(imu) = &sensors.imu { if let Ok(heading) = imu.rotation() { heading.as_radians().mul(sensors.imu_scaler) } else { 0.0 } } else { 0.0 };
 
         // Calculate Deltas
         let delta_ld = ld - self.prev_left_drive;

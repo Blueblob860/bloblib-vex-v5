@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use vexide::{smart::motor::{BrakeMode, MotorControl}, time::sleep};
 
-use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::AngularDirection::Auto, odom::Pose};
+use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::AngularDirection::Auto, odom::Pose, timer::Timer};
 
 /// Either specifies a given rotational direction or has no preference for either
 #[derive(Default, Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -53,14 +53,14 @@ impl TurnToHeading {
 
         // Get how far we are from our target angle (ignoring direction),
         // if we switch sides of the target we should start settling
-        let raw_delta = angle_error(theta, pose.theta, false, Auto);
+        let raw_delta = angle_error(pose.theta, theta, false, Auto);
         if raw_delta.signum() != self.prev_raw_delta.unwrap_or(raw_delta).signum() { self.settling = true };
         self.prev_raw_delta = Some(raw_delta);
 
         // Angular error used by the PID, if we are settling ignore direction
         // If we are settling only use the preferred direction
         let delta = if self.settling { raw_delta }
-            else { angle_error(theta, pose.theta, false, self.params.direction) };
+            else { angle_error(pose.theta, theta, false, self.params.direction) };
 
         // If the motion is chained and we are within our early exit range or swap sides
         // of the target angle, then we can exit early
@@ -103,6 +103,7 @@ impl Chassis {
         self.angular.write().await.reset();
         // Set our state variables
         let mut pose = self.get_pose(params.local, false, false).await;
+        let mut timer = Timer::new(timeout);
         let mut turn_state = TurnToHeading { params, ..Default::default() };
 
         loop {
@@ -116,8 +117,7 @@ impl Chassis {
             drop(angular);
             // If the angular PID settled, we've run out of time or the motion was cancelled
             // then we can end the motion
-            if angular_settled || motion_start.as_ref().unwrap().elapsed().as_secs_f64() * 1000.0 >= timeout
-              || !self.motion_running.lock().await.0 {
+            if angular_settled || timer.is_done() || !self.motion_running.lock().await.0 {
                 break;
             }
 
@@ -125,7 +125,7 @@ impl Chassis {
             let motor_power = turn_state.tick(theta, pose, self).await;
             if motor_power.is_none() { break; }
             let motor_power = motor_power.unwrap();
-            self.tank(motor_power, -motor_power, true).await;
+            self.tank(-motor_power, motor_power, true).await;
 
             sleep(Duration::from_millis(10)).await;
         }
@@ -160,6 +160,7 @@ impl Chassis {
         
         // Set our state variables
         let mut pose = self.get_pose(params.local, false, false).await;
+        let mut timer = Timer::new(timeout);
         let mut turn_state = TurnToHeading { params, ..Default::default() };
 
         loop {
@@ -171,8 +172,7 @@ impl Chassis {
             let angular_settled = angular.small_exit.get_exit() && angular.large_exit.get_exit();
             drop(angular);
             // And exit if it's settled, we've run out of time, or the motion was cancelled
-            if angular_settled || motion_start.as_ref().unwrap().elapsed().as_secs_f64() * 1000.0 >= timeout
-              || !self.motion_running.lock().await.0 {
+            if angular_settled || timer.is_done() || !self.motion_running.lock().await.0 {
                 break;
             }
 
@@ -184,18 +184,23 @@ impl Chassis {
             let motor_power = motor_power.unwrap();
 
             // Now only drive the unlocked side of the drive, holding the locked one
-            self.tank(motor_power, -motor_power, true).await;
-            let mut dt = self.drivetrain.write().await;
-            (if locked_side == DriveSide::Left { &mut dt.left_motors }
-                else { &mut dt.right_motors })
-                .iter_mut().for_each(|m| { m.brake(BrakeMode::Hold).ok(); });
-            drop(dt);
+            if locked_side == DriveSide::Left {
+                self.tank(0.0, motor_power, true).await;
+                let mut dt = self.drivetrain.write().await;
+                dt.left_motors.iter_mut().for_each(|m| { m.brake(BrakeMode::Hold).ok(); });
+                drop(dt);
+            } else {
+                self.tank(-motor_power, 0.0, true).await;
+                let mut dt = self.drivetrain.write().await;
+                dt.right_motors.iter_mut().for_each(|m| { m.brake(BrakeMode::Hold).ok(); });
+                drop(dt);
+            }
+            
+            sleep(Duration::from_millis(10)).await;
         }
 
         // Reset the brake mode and return the motion mutex
         self.set_brake_mode(brake_mode).await;
         self.end_motion(motion_start).await;
-
-        sleep(Duration::from_millis(10)).await;
     }
 }

@@ -28,11 +28,11 @@ impl Chassis {
         // println!("dt moved by {left}, {right}");
         let mut pos = DRIVE_POS.lock().await;
         if disable_drive_curve {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += left * 0.025; });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += right * 0.025; });
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += left * 9.0; });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += right * 9.0; });
         } else {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += self.throttle.curve(left) * 0.025; });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += self.throttle.curve(right) * 0.025; });
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += self.throttle.curve(left) * 9.0; });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += self.throttle.curve(right) * 9.0; });
         }
     }
 

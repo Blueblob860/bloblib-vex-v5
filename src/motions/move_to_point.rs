@@ -8,14 +8,18 @@ use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::Angul
 /// Extra parameters for Move to Point
 #[derive(Default, Debug, Clone, Copy)]
 pub struct MoveToPointParams {
+    /// Run this motion in another task
+    pub asyn: bool = false,
     /// Make the robot go forwards to the target or backwards to it
     pub forwards: bool = true,
     /// Maximum speed the robot can go
     pub max_speed: f64 = 1.0,
     /// The range that the robot will start settling to the target point
-    pub close_range: f64 = 4.0,
+    pub close_range: f64 = 1.5,
+    /// The range at which the robot will prepare to start settling
+    pub settling_range: f64 = 5.0,
     /// Max speed that the robot can go when settling
-    pub max_settling_speed: f64 = 0.5,
+    pub max_settling_speed: f64 = 0.2,
     /// Minimum speed the robot can go, enables motion chaining if != 0
     pub min_speed: f64 = 0.0,
     /// Range to exit the motion early (in inches) when chaining motions
@@ -34,6 +38,15 @@ impl Chassis {
     pub async fn move_to_point(&mut self, x: f64, y: f64, timeout: f64, mut params: MoveToPointParams) {
         params.early_exit_range = params.early_exit_range.abs();
 
+        // If the motion is an async motion move this to a detached task
+        if params.asyn {
+            let mut clone = self.clone();
+            vexide::prelude::spawn(async move {
+                clone.move_to_point(x, y, timeout, MoveToPointParams { asyn: false, ..params }).await;
+            }).detach();
+            return;
+        }
+
         // Queue/start the motion and exit if motions were cancelled
         let mut self_clone = self.clone();
         let motion_start = self_clone.start_motion(params.reset_local_pose && params.local).await;
@@ -43,6 +56,7 @@ impl Chassis {
         self.linear.write().await.reset();
         self.angular.write().await.reset();
 
+        let start_max_speed = params.max_speed;
         let mut pose = self.get_pose(params.local, true, false).await;
         let mut timer = Timer::new(timeout);
         let mut close = false;
@@ -71,6 +85,9 @@ impl Chassis {
             if dist_target <= params.close_range && !close {
                 close = true;
                 params.max_speed = prev_linear_out.abs().min(params.max_settling_speed);
+            } else if dist_target < (params.close_range + params.settling_range) && !close {
+                params.max_speed =  ((dist_target - params.close_range) / params.settling_range) * 
+                    (start_max_speed - params.max_settling_speed) + params.max_settling_speed;
             }
 
             // Check if the robot is on the same side of the point
@@ -83,8 +100,8 @@ impl Chassis {
 
             // Calculate the anglular error and cosine scaled linear error
             let adjusted_robot_theta = if params.forwards { pose.theta } else { pose.theta + f64::consts::PI };
-            let angular_error = -angle_error(adjusted_robot_theta, pose.angle(target), true, AngularDirection::Auto);
-            let linear_error = dist_target * angle_error(pose.theta, pose.angle(target), true, AngularDirection::Auto).cos();
+            let angular_error = angle_error(pose.angle(target), adjusted_robot_theta, true, AngularDirection::Auto);
+            let linear_error = dist_target * angle_error(pose.angle(target), pose.theta, true, AngularDirection::Auto).cos();
 
             // Update exit conditions
             linear.small_exit.update(linear_error);
@@ -93,7 +110,7 @@ impl Chassis {
             // Get output from PIDs, ignore angular if settling
             let mut linear_out = linear.update(linear_error);
             let mut angular_out = if close { 0.0 } 
-                else { angular.update(angular_error) };
+                else { angular.update(angular_error.to_degrees()) };
                 
             // Apply restrictions on angular momentum
             angular_out = angular_out.clamp(-params.max_speed, params.max_speed);
@@ -121,8 +138,8 @@ impl Chassis {
             // Scales the speeds to avoid being clipped by max motor power
             let mut left_power = linear_out + angular_out;
             let mut right_power = linear_out - angular_out;
-            let ratio = left_power.abs().max(right_power.abs());
-            if ratio > params.max_speed.abs().min(1.0) {
+            let ratio = left_power.abs().max(right_power.abs()) / params.max_speed.min(1.0);
+            if ratio > 1.0 {
                 left_power /= ratio;
                 right_power /= ratio;
             }

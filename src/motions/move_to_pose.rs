@@ -8,20 +8,26 @@ use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::Angul
 /// Extra parameters for Move to Pose
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MoveToPoseParams {
+    /// Run this motion in another task
+    pub asyn: bool = false,
     /// Move forwards towards the target point/heading
     pub forwards: bool = true,
-    /// Custom override for chassis.horizontal_drift
+    /// Custom override for `chassis.horizontal_drift`
     pub horizontal_drift: Option<f64> = None,
-    /// How agressive the curve is
-    pub f_lead: f64 = 0.6,
-    // To be implemented...
-    // pub g_lead: f64 = 1.0
+    /// Controls how aggressive the curve is based on distance to the carrot point
+    pub d_lead: f64 = 0.6,
+    /// Priority of linear movement; higher prioritizes linear
+    pub turn_smoothness: f64 = 0.0,
+    /// Targets a "ghost" point between the initial carrot and `d_lead` carrot to control the curve
+    pub g_lead: f64 = 0.0,
     /// Maximum speed the robot will travel at
     pub max_speed: f64 = 1.0,
     /// The range that the robot will start settling to the target point
-    pub close_range: f64 = 4.0,
+    pub close_range: f64 = 1.5,
+    /// The range at which the robot will prepare to start settling
+    pub settling_range: f64 = 5.0,
     /// Max speed that the robot can go when settling
-    pub max_settling_speed: f64 = 0.5,
+    pub max_settling_speed: f64 = 0.2,
     /// Minimum speed the robot will travel at, enables motion chaining when != 0
     pub min_speed: f64 = 0.0,
     /// Range at which the boomerang controller should exit at when motion chaining, in inches
@@ -40,10 +46,19 @@ impl Chassis {
     /// exit when both the linear and angular PIDs have settled or the timeout has
     /// expired.
     /// 
-    /// The amount that the boomerang is curved can be controlled using the `f_lead`
+    /// The amount that the boomerang is curved can be controlled using the `d_lead`
     /// parameter in `params`, and the maximum speed while turning can be controlled
     /// with `horizontal_drift` in either the `Chassis` or an argument in `params`
     pub async fn move_to_pose(&mut self, x: f64, y: f64, theta: f64, timeout: f64, mut params: MoveToPoseParams) {
+        // If the motion is an async motion move this to a detached task
+        if params.asyn {
+            let mut clone = self.clone();
+            vexide::prelude::spawn(async move {
+                clone.move_to_pose(x, y, theta, timeout, MoveToPoseParams { asyn: false, ..params }).await;
+            }).detach();
+            return;
+        }
+
         // Queue/start the motion and exit if the motion has already been cancelled
         let mut self_clone = self.clone();
         let motion_start = self_clone.start_motion(params.reset_local_pose && params.local).await;
@@ -61,8 +76,10 @@ impl Chassis {
         params.horizontal_drift = Some(params.horizontal_drift.unwrap_or(self.drivetrain.read().await.horizontal_drift));
 
         // State variables
+        let start_max_speed = params.max_speed;
         let mut pose = self.get_pose(params.local, true, false).await;
         let mut timer = Timer::new(timeout);
+        let mut settling = false;
         let mut close = false;
         let mut linear_settled = false;
         let mut prev_same_side = false;
@@ -90,14 +107,27 @@ impl Chassis {
             if dist_target < params.close_range && !close {
                 close = true;
                 params.max_speed = prev_linear_out.abs().min(params.max_settling_speed);
+            } else if dist_target < (params.close_range + params.settling_range) && !close {
+                if !settling { settling = true; }
+                params.max_speed =  ((dist_target - params.close_range) / params.settling_range) * 
+                    (start_max_speed - params.max_settling_speed) + params.max_settling_speed;
             }
             
             // Check if the Linear PID has settled
             if linear.large_exit.get_exit() && linear.small_exit.get_exit() { linear_settled = true; }
 
             // Calculate the carrot point position
-            let carrot = if close { target } else { target - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * params.f_lead * dist_target };
-            //print!("({:.3},{:.3}),", carrot.x, carrot.y);
+            let mut carrot = target;
+            // If close, then go straight to the target and ignore distance and ghost leads
+            if !close {
+                carrot = carrot - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * params.d_lead * dist_target;
+                if !settling {
+                    let init_carrot = target - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * dist_target;
+                    carrot = carrot - (carrot - init_carrot) * params.g_lead;
+                }
+            }
+
+            // print!("({:.3},{:.3}),", carrot.x, carrot.y);
 
             // Check if the robot is on the same side as the carrot point
             let robot_side =
@@ -111,9 +141,11 @@ impl Chassis {
         
             // Calculate error
             let adjusted_robot_theta = if params.forwards { pose.theta } else { pose.theta + f64::consts::PI };
-            let angular_error =
-                if close { -angle_error(adjusted_robot_theta, target.theta, true, AngularDirection::Auto) }
-                else { -angle_error(adjusted_robot_theta, pose.angle(carrot), true, AngularDirection::Auto) };
+            let mut angular_error = -angle_error(adjusted_robot_theta, pose.angle(carrot), true, AngularDirection::Auto);
+            if close {
+                let target_error = angle_error(adjusted_robot_theta, target.theta, true, AngularDirection::Auto);
+                angular_error = (dist_target / params.close_range) * (angular_error + target_error) - target_error;
+            }
             let mut linear_error = pose.distance(carrot);
             // Only cosine scale when settling, multiply by the sign of cosine
             // otherwise because max_slip_speed takes care of linear_out
@@ -128,7 +160,7 @@ impl Chassis {
         
             // Get output from PIDs
             let mut linear_out = linear.update(linear_error);
-            let mut angular_out = angular.update(angular_error);
+            let mut angular_out = angular.update(angular_error.to_degrees());
             
             // Apply restrictions on angular and linear speed
             angular_out = angular_out.clamp(-params.max_speed, params.max_speed);
@@ -142,7 +174,7 @@ impl Chassis {
             let max_slip_speed = (params.horizontal_drift.unwrap() * radius * 9.8).sqrt();
             linear_out = linear_out.clamp(-max_slip_speed, max_slip_speed);
             // Prioritize angular movement over linear movement
-            let overturn = angular_out.abs() + linear_out.abs() - params.max_speed;
+            let overturn = angular_out.abs() + linear_out.abs() - params.max_speed - params.max_speed * params.turn_smoothness;
             if overturn > 0.0 { linear_out -= if linear_out > 0.0 { overturn } else { -overturn }; }
 
             // Prevent moving in the wrong direction
@@ -159,8 +191,8 @@ impl Chassis {
             // Clamp the output to [0.0, 1.0] to prevent oversaturating the motors
             let mut left_power = linear_out + angular_out;
             let mut right_power = linear_out - angular_out;
-            let ratio = left_power.abs().max(right_power.abs());
-            if ratio > params.max_speed.min(1.0) {
+            let ratio = left_power.abs().max(right_power.abs()) / params.max_speed.min(1.0);
+            if ratio > 1.0 {
                 left_power /= ratio;
                 right_power /= ratio;
             }
