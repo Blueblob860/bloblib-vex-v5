@@ -183,10 +183,6 @@ impl OdomLoop {
     }
 
     pub async fn update(&mut self) {
-        let now = Instant::now();
-        let dt = self.prev_update.elapsed().as_secs_f64();
-        self.prev_update = now;
-
         // Update all sensors
         let sensors = self.sensors.read().await;
         let drive = self.drivetrain.read().await;
@@ -290,8 +286,10 @@ impl OdomLoop {
             theta: 0.0
         };
         self.local_pose.theta += delta_heading;
-        print!("({:.3},{:.3},{:.1}),", self.pose.x, self.pose.y, self.pose.theta.to_degrees());
         
+        let now = Instant::now();
+        let dt = self.prev_update.elapsed().as_secs_f64();
+        self.prev_update = now;
         let ema_factor = 1.0 - 50.0 * dt;
 
         self.speed.x = ema((self.pose.x - prev_pose.x) / dt, self.speed.x, ema_factor);

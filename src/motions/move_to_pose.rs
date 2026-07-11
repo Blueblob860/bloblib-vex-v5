@@ -121,13 +121,12 @@ impl Chassis {
             // If close, then go straight to the target and ignore distance and ghost leads
             if !close {
                 carrot = carrot - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * params.d_lead * dist_target;
+                // If we are settling then ignore ghost leads and just use distance
                 if !settling {
                     let init_carrot = target - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * dist_target;
                     carrot = carrot - (carrot - init_carrot) * params.g_lead;
                 }
             }
-
-            // print!("({:.3},{:.3}),", carrot.x, carrot.y);
 
             // Check if the robot is on the same side as the carrot point
             let robot_side =

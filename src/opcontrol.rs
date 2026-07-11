@@ -4,11 +4,7 @@ use vexide::sync::Mutex;
 use crate::chassis::Chassis;
 
 #[cfg(not(target_os="vexos"))]
-pub(crate) static DRIVE_VEL: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
-#[cfg(not(target_os="vexos"))]
 pub(crate) static DRIVE_POS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
-#[cfg(not(target_os="vexos"))]
-pub(crate) static DRIVE_ACC: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
 
 impl Chassis {
     #[cfg(target_os="vexos")]
@@ -25,7 +21,6 @@ impl Chassis {
     #[cfg(not(target_os="vexos"))]
     pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
         use vexide::smart::SmartDevice;
-        // println!("dt moved by {left}, {right}");
         let mut pos = DRIVE_POS.lock().await;
         if disable_drive_curve {
             self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.port_number() as usize - 1] += left * 9.0; });
