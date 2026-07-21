@@ -1,3 +1,6 @@
+pub mod curve;
+pub mod point;
+
 use core::f64;
 
 use crate::motions::turn_to_heading::AngularDirection;

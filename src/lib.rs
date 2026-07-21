@@ -3,6 +3,7 @@
 pub mod chassis;
 pub mod math;
 pub mod motions;
+pub mod mp;
 pub mod odom;
 pub mod opcontrol;
 pub mod pid;
