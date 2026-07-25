@@ -3,11 +3,11 @@ use std::{rc::Rc, time::{Duration, Instant}};
 
 use vexide::{prelude::{Controller, InertialSensor}, smart::motor::BrakeMode, sync::{Mutex, MutexGuard, RwLock}, task::Task, time::sleep};
 
-use crate::{motor::Motor, odom::{OdomLoop, Pose}, pid::Pid, tracking_wheel::{Encoder, TrackingWheel}};
+use crate::{motor::FilteredMotor, odom::{OdomLoop, Pose}, pid::Pid, tracking_wheel::{Encoder, TrackingWheel}};
 
 pub struct Drivetrain {
-    pub left_motors: Vec<Motor>,
-    pub right_motors: Vec<Motor>,
+    pub left_motors: Vec<FilteredMotor>,
+    pub right_motors: Vec<FilteredMotor>,
     pub track_width: f64,
     pub wheel_size: f64,
     pub gear_ratio: f64,
@@ -15,7 +15,7 @@ pub struct Drivetrain {
 }
 
 impl Drivetrain {
-    pub fn new(left_motors: Vec<Motor>, right_motors: Vec<Motor>, track_width: f64, wheel_size: f64, gear_ratio: f64, horizontal_drift: f64) -> Self {
+    pub fn new(left_motors: Vec<FilteredMotor>, right_motors: Vec<FilteredMotor>, track_width: f64, wheel_size: f64, gear_ratio: f64, horizontal_drift: f64) -> Self {
         Self { left_motors, right_motors, track_width, wheel_size, gear_ratio, horizontal_drift }
     }
 }

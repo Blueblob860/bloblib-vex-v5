@@ -220,12 +220,14 @@ impl OdomLoop {
         // - Drivetrain Motors
         let mut heading = self.pose.theta;
         // Try with the two horizontal sensors first
-        if sensors.horizontal_1.is_some() && sensors.horizontal_2.is_some() {
-            heading -= (delta_h1 - delta_h2) / (sensors.horizontal_1.as_ref().unwrap().get_offset() - sensors.horizontal_2.as_ref().unwrap().get_offset());
+        if let Some(h1) = &sensors.horizontal_1
+           && let Some(h2) = &sensors.horizontal_2 {
+            heading -= (delta_h1 - delta_h2) / (h1.get_offset() - h2.get_offset());
         }
         // Next try with two vertical sensors
-        else if sensors.vertical_1.is_some() && sensors.vertical_2.is_some() {
-            heading -= (delta_v1 - delta_v2) / (sensors.vertical_1.as_ref().unwrap().get_offset() - sensors.vertical_2.as_ref().unwrap().get_offset());
+        else if let Some(v1) = &sensors.vertical_1
+           && let Some(v2) = &sensors.vertical_2 {
+            heading -= (delta_v1 - delta_v2) / (v1.get_offset() - v2.get_offset());
         }
         // Now try the IMU
         else if sensors.imu_calibrated {
@@ -243,19 +245,19 @@ impl OdomLoop {
         #[allow(unused_assignments)]
         let (mut delta_h, mut delta_v) = (0.0, 0.0);
         let (mut h_offset, mut v_offset) = (0.0, 0.0);
-        if sensors.horizontal_1.is_some() {
+        if let Some(h1) = &sensors.horizontal_1 {
             delta_h = delta_h1;
-            h_offset = sensors.horizontal_1.as_ref().unwrap().get_offset();
-            if sensors.horizontal_2.is_some() {
-                h_offset = (h_offset + sensors.horizontal_2.as_ref().unwrap().get_offset()) / 2.0;
+            h_offset = h1.get_offset();
+            if let Some(h2) = &sensors.horizontal_2 {
+                h_offset = (h_offset + h2.get_offset()) / 2.0;
                 delta_h = (delta_h + delta_h2) / 2.0;
             }
         }
-        if sensors.vertical_1.is_some() {
+        if let Some(v1) = &sensors.vertical_1 {
             delta_v = delta_v1;
-            v_offset = sensors.vertical_1.as_ref().unwrap().get_offset();
-            if sensors.vertical_2.is_some() {
-                v_offset = (v_offset + sensors.vertical_2.as_ref().unwrap().get_offset()) / 2.0;
+            v_offset = v1.get_offset();
+            if let Some(v2) = &sensors.vertical_2 {
+                v_offset = (v_offset + v2.get_offset()) / 2.0;
                 delta_v = (delta_v + delta_v2) / 2.0;
             }
         } else {

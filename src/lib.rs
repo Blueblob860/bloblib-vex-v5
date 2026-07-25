@@ -28,7 +28,7 @@ pub mod prelude {
             TurnToHeadingParams, TurnToPointParams
         },
         motor::{
-            FilterType, Motor
+            FilterType, FilteredMotor
         },
         mp::trap_profile::TrapMotionProfile,
         opcontrol,

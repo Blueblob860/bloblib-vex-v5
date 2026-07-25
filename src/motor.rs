@@ -10,7 +10,7 @@ pub enum FilterType {
     CustomFilter(Box<dyn CustomFilter>)
 }
 
-pub struct Motor {
+pub struct FilteredMotor {
     // Main Motor Vars
     pub(crate) motor: vexide::smart::motor::Motor,
     pub(crate) vel_pid: Pid,
@@ -24,7 +24,7 @@ pub struct Motor {
     pub(crate) acceleration: f64,
 }
 
-impl Motor {
+impl FilteredMotor {
     pub fn new(port: SmartPort, gear: Gearset, dir: Direction) -> Self {
         Self {
             motor: vexide::smart::motor::Motor::new(port, gear, dir),
@@ -154,12 +154,12 @@ impl Motor {
     }
 }
 
-impl Encoder for Motor {
+impl Encoder for FilteredMotor {
     type Error = PortError;
 
     fn position(&self) -> Result<Angle, Self::Error> {
         #[cfg(target_os="vexos")]
-        return Ok(Motor::position(self));
+        return Ok(FilteredMotor::position(self));
         #[cfg(not(target_os="vexos"))]
         return Ok({
             use crate::opcontrol::DRIVE_POS;
