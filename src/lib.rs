@@ -16,10 +16,21 @@ pub mod prelude {
         chassis::{
             Chassis, ControllerCurve, Drivetrain, Sensors
         },
+        math::{
+            curve::Curve,
+            point::Point,
+            vel_filter::{
+                EmaFilter, KalmanFilter
+            }
+        },
         motions::{
             AngularDirection, DriveSide, MoveToPointParams, MoveToPoseParams,
             TurnToHeadingParams, TurnToPointParams
         },
+        motor::{
+            FilterType, Motor
+        },
+        mp::trap_profile::TrapMotionProfile,
         opcontrol,
         pid::{
             Pid, PidBuilder
