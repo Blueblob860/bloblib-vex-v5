@@ -1,9 +1,9 @@
 use core::f64;
 use std::{rc::Rc, time::{Duration, Instant}};
 
-use vexide::{prelude::{Controller, InertialSensor, Motor}, smart::motor::BrakeMode, sync::{Mutex, MutexGuard, RwLock}, task::Task, time::sleep};
+use vexide::{prelude::{Controller, InertialSensor}, smart::motor::BrakeMode, sync::{Mutex, MutexGuard, RwLock}, task::Task, time::sleep};
 
-use crate::{odom::{OdomLoop, Pose}, pid::Pid, tracking_wheel::{Encoder, TrackingWheel}};
+use crate::{motor::Motor, odom::{OdomLoop, Pose}, pid::Pid, tracking_wheel::{Encoder, TrackingWheel}};
 
 pub struct Drivetrain {
     pub left_motors: Vec<Motor>,
@@ -242,8 +242,8 @@ impl Chassis {
 
     pub async fn set_brake_mode(&mut self, mode: BrakeMode) {
         let mut drive = self.drivetrain.write().await;
-        drive.left_motors.iter_mut().for_each(|m| { m.brake(mode).ok(); });
-        drive.right_motors.iter_mut().for_each(|m| { m.brake(mode).ok(); });
+        drive.left_motors.iter_mut().for_each(|m| { let _ = m.brake(mode); });
+        drive.right_motors.iter_mut().for_each(|m| { let _ = m.brake(mode); });
         drop(drive);
     }
 }

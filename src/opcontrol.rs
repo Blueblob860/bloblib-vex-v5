@@ -10,11 +10,11 @@ impl Chassis {
     #[cfg(target_os="vexos")]
     pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
         if disable_drive_curve {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { m.set_voltage(m.max_voltage() * left).ok(); });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { m.set_voltage(m.max_voltage() * right).ok(); });
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(left); });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(right); });
         } else {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { m.set_voltage(self.throttle.curve(m.max_voltage() * left)).ok(); });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { m.set_voltage(self.throttle.curve(m.max_voltage() * right)).ok(); });
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(self.throttle.curve(left)); });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(self.throttle.curve(right)); });
         }
     }
 

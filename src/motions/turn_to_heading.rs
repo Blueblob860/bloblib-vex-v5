@@ -147,8 +147,8 @@ impl Chassis {
         
         // Store the current brake mode of the side to lock
         let mut dt = self.drivetrain.write().await;
-        let motor_target = if locked_side == DriveSide::Left { dt.left_motors[0].target() }
-            else { dt.right_motors[0].target() };
+        let motor_target = if locked_side == DriveSide::Left { dt.left_motors[0].motor().target() }
+            else { dt.right_motors[0].motor().target() };
         let brake_mode = match motor_target {
             MotorControl::Brake(brake) => brake,
             _ => BrakeMode::Coast,
