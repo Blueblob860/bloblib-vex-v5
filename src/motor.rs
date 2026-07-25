@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use vexide::{math::{Angle, Direction}, smart::{PortError, SmartDevice, SmartPort, motor::{BrakeMode, Gearset}}, time::LowResolutionTime};
+use vexide::{math::{Angle, Direction}, smart::{PortError, SmartDevice, SmartPort, motor::{BrakeMode, Gearset, Motor}}, time::LowResolutionTime};
 
 use crate::{math::vel_filter::{CustomFilter, EmaFilter, KalmanFilter}, pid::Pid, tracking_wheel::{Encoder, EncoderType}};
 
@@ -12,7 +12,7 @@ pub enum FilterType {
 
 pub struct FilteredMotor {
     // Main Motor Vars
-    pub(crate) motor: vexide::smart::motor::Motor,
+    pub(crate) motor: Motor,
     pub(crate) vel_pid: Pid,
     pub(crate) filter: FilterType,
 
@@ -27,7 +27,7 @@ pub struct FilteredMotor {
 impl FilteredMotor {
     pub fn new(port: SmartPort, gear: Gearset, dir: Direction) -> Self {
         Self {
-            motor: vexide::smart::motor::Motor::new(port, gear, dir),
+            motor: Motor::new(port, gear, dir),
             vel_pid: Pid::default(),
             filter: FilterType::EmaFilter(EmaFilter::default()),
 
@@ -121,7 +121,7 @@ impl FilteredMotor {
         Ok(())
     }
 
-    pub fn motor(&mut self) -> &mut vexide::smart::motor::Motor {
+    pub fn motor(&mut self) -> &mut Motor {
         &mut self.motor
     }
 
