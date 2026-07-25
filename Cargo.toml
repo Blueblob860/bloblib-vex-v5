@@ -12,9 +12,8 @@ compress = true
 [dependencies]
 
 [dependencies.vexide]
-version = "0.8.0"
-features = [ "full", "vex-sdk-mock", "vex-sdk-jumptable" ]
+git = "https://github.com/vexide/vexide"
+features = ["full"]
 
 [profile.release]
 debug = true
-# opt-level = 2
