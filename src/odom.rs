@@ -3,7 +3,7 @@ use std::{ops::{Add, Div, Mul, Sub}, rc::Rc, time::{Duration, Instant}};
 
 use vexide::{math::Angle, sync::RwLock, task::Task, time::sleep};
 
-use crate::{chassis::{Drivetrain, Sensors}, math::ema, tracking_wheel::Encoder};
+use crate::{chassis::{Drivetrain, Sensors}, tracking_wheel::Encoder, math::vel_filter::EmaFilter};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Pose {
@@ -288,17 +288,16 @@ impl OdomLoop {
         self.local_pose.theta += delta_heading;
         
         let now = Instant::now();
-        let dt = self.prev_update.elapsed().as_secs_f64();
+        let dt = self.prev_update.elapsed().as_secs_f64() * 100.0;
         self.prev_update = now;
-        let ema_factor = 1.0 - 50.0 * dt;
 
-        self.speed.x = ema((self.pose.x - prev_pose.x) / dt, self.speed.x, ema_factor);
-        self.speed.y = ema((self.pose.y - prev_pose.y) / dt, self.speed.y, ema_factor);
-        self.speed.theta = ema((self.pose.theta - prev_pose.theta) / dt, self.speed.theta, ema_factor);
+        self.speed.x = EmaFilter::ema((self.pose.x - prev_pose.x) / dt, self.speed.x, 0.05, dt);
+        self.speed.y = EmaFilter::ema((self.pose.y - prev_pose.y) / dt, self.speed.y, 0.05, dt);
+        self.speed.theta = EmaFilter::ema((self.pose.theta - prev_pose.theta) / dt, self.speed.theta, 0.05, dt);
 
-        self.local_speed.x = ema(delta_lx / dt, self.local_speed.x, ema_factor);
-        self.local_speed.y = ema(delta_ly / dt, self.local_speed.y, ema_factor);
-        self.local_speed.theta = ema(delta_heading / dt, self.local_speed.theta, ema_factor);
+        self.local_speed.x = EmaFilter::ema(delta_lx / dt, self.local_speed.x, 0.05, dt);
+        self.local_speed.y = EmaFilter::ema(delta_ly / dt, self.local_speed.y, 0.05, dt);
+        self.local_speed.theta = EmaFilter::ema(delta_heading / dt, self.local_speed.theta, 0.05, dt);
     }
 
     pub(crate) async fn odom_loop(odom_task: Rc<RwLock<OdomLoop>>) -> Task<()> {

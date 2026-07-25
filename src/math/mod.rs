@@ -1,5 +1,6 @@
 pub mod curve;
 pub mod point;
+pub mod vel_filter;
 
 use core::f64;
 
@@ -30,8 +31,4 @@ pub fn angle_error(target: f64, position: f64, radians: bool, direction: Angular
 
 pub fn average(vals: Vec<f64>) -> f64 {
     vals.iter().sum::<f64>() / vals.len() as f64
-}
-
-pub fn ema(current: f64, previous: f64, smooth: f64) -> f64 {
-    smooth * (current - previous) + previous
 }
