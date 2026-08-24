@@ -4,7 +4,6 @@ Hello there! Bloblib is an open source motion control library for the Vex V5 pla
 
 > [!Warning]
 > Bloblib was created as a for fun project, with little to no testing, so expect a lot of bugs
-> hopefully one of the contributors can help you with any issues though.  
 > Proceed with caution before committing to using Bloblib please, and expect to have to
 > make some major changes if you update to certain commits (I'll try and label them), thanks :D
 
@@ -19,6 +18,7 @@ Note that this feature list is currently unfinished and also incomplete please
 - [ ] Path Following via Stanley
 - [x] All Driver Control Functions from Lemlib
 
+- [ ] Support for Motion Profiling via RAMSETE
 ## Getting Started
 First off, if you don't already have [Rust](rust-lang.org) and [vexide](vexide.dev) setup, start off with the [vexide getting started guide](vexide.dev/docs)
 
@@ -32,16 +32,20 @@ cargo add --git "https://github.com/Blueblob860/bloblib-vex-v5.git"
 
 Now that Bloblib has been added to our project, we can set up a chassis. Lets start off with the drivetrain. First, off create the motors as a vector of our left and right side motors:
 ```rust
-let left_motors: Vec<Motor> = vec![
-    Motor::new(peripherals.port_1, Gearset::Blue, Direction::Forward)
-    Motor::new(peripherals.port_2, Gearset::Blue, Direction::Forward)
-    Motor::new(peripherals.port_3, Gearset::Blue, Direction::Forward)
-];
-let right_motors: Vec<Motor> = vec![
-    Motor::new(peripherals.port_4, Gearset::Blue, Direction::Reverse)
-    Motor::new(peripherals.port_5, Gearset::Blue, Direction::Reverse)
-    Motor::new(peripherals.port_6, Gearset::Blue, Direction::Reverse)
-]
+use bloblib::prelude::*;
+
+async fn main(peripherals: Peripherals) {
+    let left_motors: Vec<Motor> = vec![
+        FilteredMotor::new(peripherals.port_1, Gearset::Blue, Direction::Forward)
+        FilteredMotor::new(peripherals.port_2, Gearset::Blue, Direction::Forward)
+        FilteredMotor::new(peripherals.port_3, Gearset::Blue, Direction::Forward)
+    ];
+    let right_motors: Vec<Motor> = vec![
+        FilteredMotor::new(peripherals.port_4, Gearset::Blue, Direction::Reverse)
+        FilteredMotor::new(peripherals.port_5, Gearset::Blue, Direction::Reverse)
+        FilteredMotor::new(peripherals.port_6, Gearset::Blue, Direction::Reverse)
+    ];
+}
 ```
 Now we can create our Drivetrain like so:
 ```rust
@@ -91,14 +95,39 @@ chassis.angular = PidBuilder {
 
 Now that we have our chassis we can finally run the competition loop (make sure to put the chassis in your robot struct!) To start the odom loop and calibrate our imu we can do the following:
 ```rust
-let _ = chassis.calibrate(true).await;
+let _odom_loop = chassis.calibrate(true).await;
 ```
 The return value from the function is the task handle from the odom loop so that it doesn't prematurely drop or if you need to use it. Final thing for setup, don't forget to start the competition loop:
 ```rust
 robot.compete().await;
 ```
-From here, everything is pretty similar to base LemLib. One thing to note is that since our chassis has our controller variable, we can access it by doing
+Now in `fn driver` we can set up our driver control code, starting with our main loop, which will run our code every 25ms (the controller update interval):
+
 ```rust
-let controller = chassis.controller.write().await;
+loop {
+    // We passed our controller to the chassis to get debug info, so we can retrieve it again from there
+    let controller = self.chassis.controller.write().await;
+
+    // Rest of our update loop here
+
+    // Wait until the controller has updated
+    sleep(Controller::UPDATE_INTERVAL).await;
+}
 ```
-Or you could clone the `RwLock` into your robot struct, up to you.
+
+Now, to use something like tank drive, we can get the controller joystick positions and tell the chassis to run the drive like this:
+```rust
+let controller_state = controller_state.unwrap();
+let left_y = controller_state.left_stick.y();
+let right_y = controller_state.right_stick.y();
+
+self.chassis.tank(left_y, right_y, false).await;
+```
+
+That `false` in `chassis.tank` tells the chassis to use our defined drive curves, or the defaults since we haven't set any. If we want custom curves, we can set them back in `fn main` after we set our pids like this:
+```rust
+chassis.throttle = ControllerCurve::new(/* Your settings here */);
+chassis.steer = ControllerCurve::new(/* Your settings here */);
+```
+
+This (hopefully) should've covered everything you need to get started with Bloblib. If you feel this section should've been expanded or you need help with something, feel free to make an issue here on GitHub, or ping me on discord
