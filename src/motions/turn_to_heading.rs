@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use vexide::{smart::motor::{BrakeMode, MotorControl}, time::sleep};
 
-use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::AngularDirection::Auto, odom::Pose, timer::Timer};
+use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::AngularDirection::Auto, pose::Pose, timer::Timer};
 
 /// Either specifies a given rotational direction or has no preference for either
 #[derive(Default, Debug, Clone, Copy, PartialEq, PartialOrd)]

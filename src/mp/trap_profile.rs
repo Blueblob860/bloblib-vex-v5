@@ -1,27 +1,36 @@
 use crate::math::{curve::Curve, point::Point};
 
+/// A standard trapezoidal motion profile, accounts for if the robot 
+/// cannot accelerate to the max velocity in time for deceleration
+/// 
+/// This also holds a readable cache of the motion profile
 #[derive(Debug, Default)]
 pub struct TrapMotionProfile {
     pub max_accel: f64 = 0.1,
     pub max_vel: f64 = 1.0,
     pub max_decel: f64 = 0.1,
     pub sample_dist: f64 = 0.025,
-    curve: Curve,
+    pub curve: Curve,
     actual_max_vel: f64 = 0.0,
     daccel: f64 = 0.0,
     dcoast: f64 = 0.0,
     ddecel: f64 = 0.0,
-    cache: Vec<(f64, Point, f64, (f64, f64))> = vec![],
+    pub cache: Vec<(f64, Point, f64, (f64, f64))> = vec![],
     last_sample: usize = 0
 }
 
 impl TrapMotionProfile {
+    /// Creates a new Trapezoidal Motion Profile, taking in the maximum accel, decel, and velocity
+    /// 
+    /// Requires a curve to calculate the distance for accel, decel and coasting, along with the sample distance
+    /// and actual maximum velocity
     pub fn new(curve: Curve, max_accel: f64, max_vel: f64, max_decel: f64) -> Self {
         let mut out = Self { max_accel, max_vel, max_decel, curve, ..Default::default() };
         out.apply_to_curve();
         out
     }
 
+    /// Applies the held curve to the motion profile
     pub(crate) fn apply_to_curve(&mut self) {
         self.actual_max_vel = self.max_vel
             .min(((2.0*self.max_accel*self.max_decel*self.curve.length) / (self.max_accel+self.max_decel)).sqrt());
@@ -32,7 +41,8 @@ impl TrapMotionProfile {
         self.dcoast = self.curve.length - self.daccel - self.ddecel;
     }
 
-    pub(crate) fn get_raw_max_vel(&self, dist: f64) -> f64 {
+    /// Gets the velocity specified by the trapezoidal motion profile without any constraints
+    pub fn get_raw_max_vel(&self, dist: f64) -> f64 {
         if dist < 0.0 || dist > self.curve.length {
             0.0
         } else if dist < self.daccel {
@@ -44,7 +54,12 @@ impl TrapMotionProfile {
         }
     }
 
-    pub(crate) fn get_max_vels(&self, dist: f64, t: f64, track_width: f64, horizontal_drift: f64) -> (f64, f64) {
+    /// Gets the constrained linear and angular velocity of the trapezoidal motion profile
+    /// 
+    /// Constrained by the maximum linear velocity while turning and the maximum speed while turning
+    /// 
+    /// Takes both a distance and t value to reduce redundant computation
+    pub fn get_max_vels(&self, dist: f64, t: f64, track_width: f64, horizontal_drift: f64) -> (f64, f64) {
         let max_vel = self.get_raw_max_vel(dist);
         let curvature = self.curve.sample_curvature(t).abs();
         let linear = ((2.0 * max_vel) / (2.0 + track_width * curvature).max(1E-6))
@@ -53,6 +68,9 @@ impl TrapMotionProfile {
         (linear, angular)
     }
 
+    /// Builds a time-parameterized cache of this motion profile based on a track width and horizontal drift
+    /// 
+    /// WARNING: THIS FUNCTION IS BLOCKING, AND WILL BE A PAIN IF IT DOESN'T FINISH QUICKLY
     pub fn build_cache(&mut self, track_width: f64, horizontal_drift: f64) {
         let mut time = 0.0;
         let mut dist = 0.0;
@@ -72,6 +90,9 @@ impl TrapMotionProfile {
         }
     }
 
+    /// Sample the cache at a specified time in seconds
+    /// 
+    /// If the time is out of bounds then this will return None
     pub fn sample_cache(&mut self, t: f64) -> Option<(Point, f64, f64, f64)> {
         if t >= self.cache.last()?.0 || t < 0.0 { return None; }
         let mut sample_pos = self.last_sample;
@@ -87,40 +108,40 @@ impl TrapMotionProfile {
     }
 }
 
-#[vexide::test]
-async fn cache_bench(_peripherals: vexide::prelude::Peripherals) {
-    let mut curve_init_time = 0.0;
-    let mut profile_init_time = 0.0;
-    let mut cache_build_time = 0.0;
-    let mut start: std::time::Instant;
-    let mut time: std::time::Duration;
-    for _ in 0..100 {
-        start = std::time::Instant::now();
-        let curve = Curve::new((0.0, 0.0), (0.0, 128.0), (128.0, 128.0), (128.0, 0.0));
-        time = start.elapsed();
-        curve_init_time += time.as_secs_f64() * 1000.0;
-        start = std::time::Instant::now();
-        let mut profile = TrapMotionProfile::new(curve, 0.05, 1.0, 0.05);
-        time = start.elapsed();
-        profile_init_time += time.as_secs_f64() * 1000.0;
-        start = std::time::Instant::now();
-        profile.build_cache(10.6, 2.0);
-        time = start.elapsed();
-        cache_build_time += time.as_secs_f64() * 1000.0;
-    }
-    println!("curve: {}, profile: {}, cache: {}", curve_init_time / 100.0, profile_init_time / 100.0, cache_build_time / 100.0);
-    println!("total: {}", curve_init_time+profile_init_time+cache_build_time);
-    assert!(curve_init_time+profile_init_time+cache_build_time < 4000.0);
-}
+// #[vexide::test]
+// async fn cache_bench(_peripherals: vexide::prelude::Peripherals) {
+//     let mut curve_init_time = 0.0;
+//     let mut profile_init_time = 0.0;
+//     let mut cache_build_time = 0.0;
+//     let mut start: std::time::Instant;
+//     let mut time: std::time::Duration;
+//     for _ in 0..100 {
+//         start = std::time::Instant::now();
+//         let curve = Curve::new((0.0, 0.0), (0.0, 128.0), (128.0, 128.0), (128.0, 0.0));
+//         time = start.elapsed();
+//         curve_init_time += time.as_secs_f64() * 1000.0;
+//         start = std::time::Instant::now();
+//         let mut profile = TrapMotionProfile::new(curve, 0.05, 1.0, 0.05);
+//         time = start.elapsed();
+//         profile_init_time += time.as_secs_f64() * 1000.0;
+//         start = std::time::Instant::now();
+//         profile.build_cache(10.6, 2.0);
+//         time = start.elapsed();
+//         cache_build_time += time.as_secs_f64() * 1000.0;
+//     }
+//     println!("curve: {}, profile: {}, cache: {}", curve_init_time / 100.0, profile_init_time / 100.0, cache_build_time / 100.0);
+//     println!("total: {}", curve_init_time+profile_init_time+cache_build_time);
+//     assert!(curve_init_time+profile_init_time+cache_build_time < 4000.0);
+// }
 
-#[vexide::test]
-async fn test_cache_out(_peripherals: vexide::prelude::Peripherals) {
-    let curve = Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0));
-    let mut profile = TrapMotionProfile::new(curve, 1.0, 2.75, 0.3);
-    profile.build_cache(10.6, 2.0);
-    print!("\\left[");
-    for i in profile.cache {
-        print!("({:.3},{:.3}),", i.0, i.3.1);
-    }
-    println!("\\right]");
-}
+// #[vexide::test]
+// async fn test_cache_out(_peripherals: vexide::prelude::Peripherals) {
+//     let curve = Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0));
+//     let mut profile = TrapMotionProfile::new(curve, 1.0, 2.75, 0.3);
+//     profile.build_cache(10.6, 2.0);
+//     print!("\\left[");
+//     for i in profile.cache {
+//         print!("({:.3},{:.3}),", i.0, i.3.1);
+//     }
+//     println!("\\right]");
+// }

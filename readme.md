@@ -3,8 +3,10 @@
 Hello there! Bloblib is an open source motion control library for the Vex V5 platform, written in Rust with Vexide. Bloblib aims to be a Rust library similar in structure and usage to the PROS library [LemLib](https://github.com/LemLib/LemLib/), but with extra features and some QOL changes.
 
 > [!Warning]
-> Bloblib was created and is currently maintained by team 934Z for our competition code this VRC season, as such there is no stable API to use yet.  
-> Proceed with caution before committing to using Bloblib please, and expect to have to make major changes if you update, thanks :D
+> Bloblib was created as a for fun project, with little to no testing, so expect a lot of bugs
+> hopefully one of the contributors can help you with any issues though.  
+> Proceed with caution before committing to using Bloblib please, and expect to have to
+> make some major changes if you update to certain commits (I'll try and label them), thanks :D
 
 ## Features
 Note that this feature list is currently unfinished and also incomplete please

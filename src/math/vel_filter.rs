@@ -1,5 +1,8 @@
 use std::time::Instant;
 
+/// An EMA (Exponential Moving Average) aka Low Pass filter, smooths out high-frequency noise
+/// but also introduces a phase lag in low-frequencies based on how much smoothing is applied
+/// Smoothing factor is based on a 10ms update interval, however is adjusted to match any update interval
 #[derive(Debug, Default)]
 pub struct EmaFilter {
     previous_val: f64 = 0.0,
@@ -8,11 +11,14 @@ pub struct EmaFilter {
 }
 
 impl EmaFilter {
+    /// Create a new `EmaFilter` with the specified smoothing factor
     pub fn new(smoothing: f64) -> Self {
         Self { smoothing, .. }
     }
 
-    pub fn update(&mut self, value: f64, current_time: Instant) -> f64 {
+    /// Update the value of this `EmaFilter`, returning a smoothed value
+    pub fn update(&mut self, value: f64) -> f64 {
+        let current_time = Instant::now();
         if self.prev_update.is_none() {
             self.previous_val = value;
             self.prev_update = Some(current_time);
@@ -24,26 +30,34 @@ impl EmaFilter {
         self.previous_val
     }
 
+    /// Update the value of this `EmaFilter`, but use a precomputed value for delta time
     pub fn update_dt(&mut self, value: f64, dt: f64) -> f64 {
         self.previous_val += (1.0 - (dt / self.smoothing)).exp() * (value - self.previous_val);
         self.previous_val
     }
 
+    /// Reset this `EmaFilter`
     pub fn reset(&mut self, start: f64) {
         self.previous_val = start;
         self.prev_update = None;
     }
 
-    pub(crate) fn ema(prev: f64, now: f64, smooth: f64, dt: f64) -> f64 {
+    /// Standalone EMA Filter that doesn't require the creation of a wrapper struct
+    pub fn ema(prev: f64, now: f64, smooth: f64, dt: f64) -> f64 {
         prev + (1.0 - (dt / smooth)).exp() * (now - prev)
     }
 }
 
+/// To Be Implemented
 pub struct KalmanFilter {
 
 }
 
+/// A Custom Filter for [`crate::motor::FilterType`]
+/// Used to hold a generic filter for motor velocity filters
 pub trait CustomFilter {
+    /// Update the state of this `CustomFilter`, filtering position and/or velocity
     fn update(&mut self, position: f64, velocity: f64, dt: f64) -> (f64, f64);
+    /// Reset the state of this `CustomFilter`
     fn reset(&mut self);
 }

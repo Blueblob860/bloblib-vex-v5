@@ -1,4 +1,5 @@
 #![feature(default_field_values)]
+#![feature(clamp_magnitude)]
 
 pub mod chassis;
 pub mod math;
@@ -8,6 +9,7 @@ pub mod mp;
 pub mod odom;
 pub mod opcontrol;
 pub mod pid;
+pub mod pose;
 pub mod timer;
 pub mod tracking_wheel;
 

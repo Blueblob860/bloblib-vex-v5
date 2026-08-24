@@ -1,13 +1,17 @@
-#[cfg(not(target_os="vexos"))]
-use vexide::sync::Mutex;
+// #[cfg(not(target_os="vexos"))]
+// use vexide::sync::Mutex;
 
 use crate::chassis::Chassis;
 
-#[cfg(not(target_os="vexos"))]
-pub(crate) static DRIVE_POS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
+// Used to be for testing purposes, working on a simulator using RoboScope
+// and vex-sdk-desktop to replace this and add proper physics support
+// #[cfg(not(target_os="vexos"))]
+// pub(crate) static DRIVE_POS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
 
 impl Chassis {
-    #[cfg(target_os="vexos")]
+    // #[cfg(target_os="vexos")]
+    /// Tank drive control, sends a voltage to the left and right sides of the drivetrain
+    /// Can optionally curve the input based on a predefined curve in the [`Chassis`]
     pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
         if disable_drive_curve {
             self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(left); });
@@ -18,22 +22,26 @@ impl Chassis {
         }
     }
 
-    #[cfg(not(target_os="vexos"))]
-    pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
-        use vexide::smart::SmartDevice;
-        let mut pos = DRIVE_POS.lock().await;
-        if disable_drive_curve {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += left * 9.0; });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += right * 9.0; });
-        } else {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += self.throttle.curve(left) * 9.0; });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += self.throttle.curve(right) * 9.0; });
-        }
-    }
+    // #[cfg(not(target_os="vexos"))]
+    // pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
+    //     use vexide::smart::SmartDevice;
+    //     let mut pos = DRIVE_POS.lock().await;
+    //     if disable_drive_curve {
+    //         self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += left * 9.0; });
+    //         self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += right * 9.0; });
+    //     } else {
+    //         self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += self.throttle.curve(left) * 9.0; });
+    //         self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += self.throttle.curve(right) * 9.0; });
+    //     }
+    // }
 
+    /// Arcade control, takes a target voltage for linear motion, one for anglular motion and combines them together
+    /// When the resulting voltages add up to >100% max voltage, they are desaturated to fit the range, with
+    /// desaturation_bias controlling which voltage gets priority (0.5 default)
+    /// The input voltages are scaled by the throttle and steer curves in [`Chassis`] and can optionally be disabled
     pub async fn arcade(&mut self, throttle: f64, turn: f64, disable_drive_curve: bool, desaturation_bias: f64) {
         let mut throttle = if disable_drive_curve { throttle } else { self.throttle.curve(throttle) };
-        let mut turn = if disable_drive_curve { turn } else { self.throttle.curve(turn) };
+        let mut turn = if disable_drive_curve { turn } else { self.steer.curve(turn) };
 
         if throttle.abs() + turn.abs() > 1.0 {
             let old_throttle = throttle;
@@ -47,6 +55,7 @@ impl Chassis {
         self.tank(left_power, right_power, true).await;
     }
 
+    // ill be real idk how this works this is ported from LemLib for compatibility purposes
     pub async fn curvature(&mut self, throttle: f64, turn: f64, disable_drive_curve: bool) {
         if throttle == 0.0 {
             self.arcade(throttle, turn, disable_drive_curve, 0.5).await;

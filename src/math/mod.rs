@@ -6,6 +6,7 @@ use core::f64;
 
 use crate::motions::turn_to_heading::AngularDirection;
 
+/// Ensures the angle is contained within 1 turn
 pub fn sanitize_angle(angle: f64, radians: bool) -> f64 {
     if radians {
         angle.rem_euclid(f64::consts::TAU)
@@ -14,6 +15,8 @@ pub fn sanitize_angle(angle: f64, radians: bool) -> f64 {
     }
 }
 
+/// Get the error between two angles, optionally in a specific direction rather than the closest direction
+/// Default direction is `AngularDirection::Auto`
 pub fn angle_error(target: f64, position: f64, radians: bool, direction: AngularDirection) -> f64 {
     let target = sanitize_angle(target, radians);
     let position = sanitize_angle(position, radians);
@@ -29,6 +32,7 @@ pub fn angle_error(target: f64, position: f64, radians: bool, direction: Angular
     }
 }
 
+/// Average all the values in a vector
 pub fn average(vals: Vec<f64>) -> f64 {
     vals.iter().sum::<f64>() / vals.len() as f64
 }

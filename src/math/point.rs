@@ -1,5 +1,6 @@
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
 
+/// An (x,y) point, equivalent to a tuple of (f64, f64)
 #[derive(Debug, Default, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Point {
     pub x: f64 = 0.0,
