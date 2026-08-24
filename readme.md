@@ -17,8 +17,8 @@ Note that this feature list is currently unfinished and also incomplete please
 - [x] Boomerang Move to Pose
 - [ ] Path Following via Stanley
 - [x] All Driver Control Functions from Lemlib
-
 - [ ] Support for Motion Profiling via RAMSETE
+
 ## Getting Started
 First off, if you don't already have [Rust](rust-lang.org) and [vexide](vexide.dev) setup, start off with the [vexide getting started guide](vexide.dev/docs)
 
@@ -58,11 +58,11 @@ let drivetrain: Drivetrain = Drivetrain::new(
 );
 ```
 
-Now we need to define the sensors we are using for odometry, this step is pretty similar to LemLib's apart from the creation of the sensors variable:
+Here, we can define the sensors we are using for odometry:
 
 ```rust
 let sensors: Sensors = Sensors {
-    imu: InertialSensor::new(peripherals.port_7),
+    imu: Some(InertialSensor::new(peripherals.port_7)),
     ..Default::default()
 };
 ```
@@ -70,7 +70,15 @@ let sensors: Sensors = Sensors {
 > [!Tip]
 > Enabling the `default-field-values` feature allows you to omit the `Default::default()` at the end and makes the code look a little nicer
 
-Now we can create the chassis (PIDs come after this don't worry):
+If you have any dedicated tracking wheels, in this struct would be the place to put them, tracking wheels are defined using an `Encoder`, a wheel diameter, offset from the center of rotation, and gear ratio like this:
+```rust
+let mut rotation_sensor = RotationSensor::new(peripherals.port_8, Direction::Forwards);
+// Rotation Sensors have a default poll rate of 20ms for some reason, so this makes sure we always have the most recent information
+rotation_sensor.set_data_interval(Duration::from_millis(RotationSensor::MIN_DATA_INTERVAL));
+TrackingWheel::new(Box::new(rotation_sensor), 2.0, 0.0, 1.0 /* 1.0 is just no gear ratio */);
+```
+
+Finally, we can create the chassis (PIDs come after this don't worry):
 
 ```rust
 let mut chassis: Chassis = Chassis::new(
@@ -80,7 +88,7 @@ let mut chassis: Chassis = Chassis::new(
 );
 ```
 
-Now we can create our PIDs using `PidBuilder`, once again using `..Default::default()` to make our lives a little easier:
+After we've created our chassis, we can create our PIDs using `PidBuilder`, once again using `..Default::default()` to make our lives a little easier:
 
 ```rust
 chassis.linear = PidBuilder {
@@ -93,7 +101,7 @@ chassis.angular = PidBuilder {
 }.into();
 ```
 
-Now that we have our chassis we can finally run the competition loop (make sure to put the chassis in your robot struct!) To start the odom loop and calibrate our imu we can do the following:
+Now that we have our configured chassis we can finally run the odometry loop (make sure to put the chassis in your robot struct!) To start the odom loop and calibrate our imu we can do the following:
 ```rust
 let _odom_loop = chassis.calibrate(true).await;
 ```
