@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "arbitrary-int"
-version = "2.1.1"
+version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "993a810118f8f37e9c4411c86f1c4c940a09a7ab34b7bf2d88d06f50c553fab7"
+checksum = "0ab387a0c4143b4fd3804e193946e78c8ab16cf26c5fde2048e4ac3d618c3b64"
 
 [[package]]
 name = "async-lock"
@@ -27,9 +27,9 @@ checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
 
 [[package]]
 name = "bitbybit"
-version = "2.0.0"
+version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71d2a3353d70ac1091a33cbf31fc7e77b19091538a7e306e3740712af19807ca"
+checksum = "bf218b839af0730012cc21856c4149789afde9ae6dc3078c7adaf311e8b76854"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -392,14 +392,15 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
 name = "vex-sdk"
-version = "0.28.0"
+version = "0.29.0-rc.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b95fb7c2b31cb4a3e80b86ea47fc2abf21f8065dfd7d603657c44fb56d21b22d"
+checksum = "2f34f736852230b6328053a308fd072e047c67edf5d42b1c56af572e7fdb5d03"
 
 [[package]]
 name = "vexide"
-version = "0.8.0"
-source = "git+https://github.com/vexide/vexide#efa7d703b27f78099385e83d6123d71636526bec"
+version = "0.9.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ab0b023b62d0ff1f948513207f79cc87bfa16596c6897b71d2649060c79f75c"
 dependencies = [
  "vex-sdk",
  "vexide-async",
@@ -411,8 +412,9 @@ dependencies = [
 
 [[package]]
 name = "vexide-async"
-version = "0.2.0"
-source = "git+https://github.com/vexide/vexide#efa7d703b27f78099385e83d6123d71636526bec"
+version = "0.2.1-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59c5bf88d854bad03e531575c55464fe71e44a2e840641375470d668a6b2e245"
 dependencies = [
  "async-lock",
  "async-task",
@@ -423,8 +425,9 @@ dependencies = [
 
 [[package]]
 name = "vexide-core"
-version = "0.8.0"
-source = "git+https://github.com/vexide/vexide#efa7d703b27f78099385e83d6123d71636526bec"
+version = "0.9.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1861cf36efe280e5fa2496b96fc62a2cb8252d27aedab9b850fc8dae3b80b239"
 dependencies = [
  "bitflags",
  "futures-core",
@@ -434,8 +437,9 @@ dependencies = [
 
 [[package]]
 name = "vexide-devices"
-version = "0.8.0"
-source = "git+https://github.com/vexide/vexide#efa7d703b27f78099385e83d6123d71636526bec"
+version = "0.9.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee9abc5207bb70405ed0ac95bad7b2bb420acef25ad4f6c2fdd08d03ee77a1bd"
 dependencies = [
  "bitflags",
  "bytemuck",
@@ -451,7 +455,8 @@ dependencies = [
 [[package]]
 name = "vexide-macro"
 version = "0.4.0"
-source = "git+https://github.com/vexide/vexide#efa7d703b27f78099385e83d6123d71636526bec"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7318b7f3ac08c356b97ef661c7646d1e8bc9202039e2adc8203b582473c086ea"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -460,8 +465,9 @@ dependencies = [
 
 [[package]]
 name = "vexide-startup"
-version = "0.5.0"
-source = "git+https://github.com/vexide/vexide#efa7d703b27f78099385e83d6123d71636526bec"
+version = "0.6.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "551993abaf6db70dc689bd7d9c48dc5ec1f404007cdde2240f387a991f278500"
 dependencies = [
  "arbitrary-int",
  "bitbybit",
