@@ -397,6 +397,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f34f736852230b6328053a308fd072e047c67edf5d42b1c56af572e7fdb5d03"
 
 [[package]]
+name = "vex-sdk-mock"
+version = "0.2.0-rc.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88e8937e81d8372f9987cdb40a80aed52fcad8773a30dd18785733d6d16dd778"
+dependencies = [
+ "vex-sdk",
+]
+
+[[package]]
 name = "vexide"
 version = "0.9.0-alpha.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -475,6 +484,7 @@ dependencies = [
  "compile-time",
  "talc",
  "vex-sdk",
+ "vex-sdk-mock",
  "vexide-core",
 ]
 

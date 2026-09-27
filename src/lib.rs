@@ -46,7 +46,7 @@ pub mod prelude {
             curve::Curve,
             point::Point,
         },
-        mp::trap_profile::TrapMotionProfile
+        mp::TrapMotionProfile
     };
 
     #[cfg(feature = "ui")]

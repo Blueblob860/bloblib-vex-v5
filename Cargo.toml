@@ -13,7 +13,7 @@ compress = true
 
 [dependencies.vexide]
 version = "0.9.0-alpha.1"
-features = ["full"]
+features = ["full", "vex-sdk-mock"]
 
 [profile.release]
 debug = true
