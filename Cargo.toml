@@ -17,3 +17,11 @@ features = ["full"]
 
 [profile.release]
 debug = true
+
+[features]
+default = ["default_motions"]
+default_motions = []
+full = ["default_motions", "motion_profiling", "ui"]
+motion_profiling = ["vel_filtering"]
+ui = []
+vel_filtering = []

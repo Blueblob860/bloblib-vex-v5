@@ -49,12 +49,14 @@ impl EmaFilter {
 }
 
 /// To Be Implemented
+#[cfg(feature = "vel_filtering")]
 pub struct KalmanFilter {
 
 }
 
 /// A Custom Filter for [`crate::motor::FilterType`]
 /// Used to hold a generic filter for motor velocity filters
+#[cfg(feature = "vel_filtering")]
 pub trait CustomFilter {
     /// Update the state of this `CustomFilter`, filtering position and/or velocity
     fn update(&mut self, position: f64, velocity: f64, dt: f64) -> (f64, f64);

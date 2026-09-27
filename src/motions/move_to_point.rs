@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use vexide::time::sleep;
 
-use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::AngularDirection, pose::Pose, timer::Timer};
+use crate::{chassis::Chassis, math::angle_error, math::AngularDirection, pose::Pose, timer::Timer};
 
 /// Extra parameters for Move to Point
 #[derive(Default, Debug, Clone, Copy)]

@@ -2,7 +2,7 @@ use core::f64;
 use std::time::Duration;
 use vexide::{smart::motor::{BrakeMode, MotorControl}, time::sleep};
 
-use crate::{chassis::Chassis, motions::turn_to_heading::{AngularDirection, DriveSide, TurnToHeading, TurnToHeadingParams}, timer::Timer};
+use crate::{chassis::Chassis, math::AngularDirection, motions::turn_to_heading::{DriveSide, TurnToHeading, TurnToHeadingParams}, timer::Timer};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TurnToPointParams {
@@ -64,8 +64,8 @@ impl Chassis {
         self.angular.write().await.reset();
         
         let mut dt = self.drivetrain.write().await;
-        let motor_target = if locked_side == DriveSide::Left { dt.left_motors[0].motor().target() }
-            else { dt.right_motors[0].motor().target() };
+        let motor_target = if locked_side == DriveSide::Left { dt.left_motors[0].target() }
+            else { dt.right_motors[0].target() };
         let brake_mode = match motor_target {
             MotorControl::Brake(brake) => brake,
             _ => BrakeMode::Coast,

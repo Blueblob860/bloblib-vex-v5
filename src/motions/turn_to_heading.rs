@@ -2,16 +2,7 @@ use std::time::Duration;
 
 use vexide::{smart::motor::{BrakeMode, MotorControl}, time::sleep};
 
-use crate::{chassis::Chassis, math::angle_error, motions::turn_to_heading::AngularDirection::Auto, pose::Pose, timer::Timer};
-
-/// Either specifies a given rotational direction or has no preference for either
-#[derive(Default, Debug, Clone, Copy, PartialEq, PartialOrd)]
-pub enum AngularDirection {
-    #[default]
-    Auto,
-    Clockwise,
-    CounterClockwise
-}
+use crate::{chassis::Chassis, math::angle_error, math::AngularDirection, pose::Pose, timer::Timer};
 
 /// Left or right side of the drive
 #[derive(Debug, PartialEq, Eq)]
@@ -53,7 +44,7 @@ impl TurnToHeading {
 
         // Get how far we are from our target angle (ignoring direction),
         // if we switch sides of the target we should start settling
-        let raw_delta = angle_error(pose.theta, theta, false, Auto);
+        let raw_delta = angle_error(pose.theta, theta, false, AngularDirection::Auto);
         if raw_delta.signum() != self.prev_raw_delta.unwrap_or(raw_delta).signum() { self.settling = true };
         self.prev_raw_delta = Some(raw_delta);
 
@@ -147,8 +138,8 @@ impl Chassis {
         
         // Store the current brake mode of the side to lock
         let mut dt = self.drivetrain.write().await;
-        let motor_target = if locked_side == DriveSide::Left { dt.left_motors[0].motor().target() }
-            else { dt.right_motors[0].motor().target() };
+        let motor_target = if locked_side == DriveSide::Left { dt.left_motors[0].target() }
+            else { dt.right_motors[0].target() };
         let brake_mode = match motor_target {
             MotorControl::Brake(brake) => brake,
             _ => BrakeMode::Coast,

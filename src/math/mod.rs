@@ -1,10 +1,10 @@
+#[cfg(feature = "motion_profiling")]
 pub mod curve;
+#[cfg(feature = "motion_profiling")]
 pub mod point;
 pub mod vel_filter;
 
 use core::f64;
-
-use crate::motions::turn_to_heading::AngularDirection;
 
 /// Ensures the angle is contained within 1 turn
 pub fn sanitize_angle(angle: f64, radians: bool) -> f64 {
@@ -13,6 +13,15 @@ pub fn sanitize_angle(angle: f64, radians: bool) -> f64 {
     } else {
         angle.rem_euclid(360.0)
     }
+}
+
+/// Either specifies a given rotational direction or has no preference for either
+#[derive(Default, Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub enum AngularDirection {
+    #[default]
+    Auto,
+    Clockwise,
+    CounterClockwise
 }
 
 /// Get the error between two angles, optionally in a specific direction rather than the closest direction
