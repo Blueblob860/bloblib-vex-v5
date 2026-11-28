@@ -1,7 +1,7 @@
 use core::f64;
 use std::{rc::Rc, time::{Duration, Instant}};
 
-use vexide::{prelude::{Controller, InertialSensor}, smart::motor::BrakeMode, sync::{Mutex, MutexGuard, RwLock}, task::Task, time::sleep};
+use vexide::{prelude::{Controller, InertialSensor}, smart::motor::BrakeMode, sync::{Mutex, RwLock}, task::Task, time::sleep};
 
 use crate::{motor::FilteredMotor, odom::OdomLoop, pid::Pid, pose::Pose, tracking_wheel::{Encoder, TrackingWheel}};
 
@@ -105,6 +105,7 @@ pub struct Chassis {
     pub controller: Rc<RwLock<Controller>>,
     pub dist_travelled: Rc<RwLock<f64>>,
     pub motion_running: Rc<Mutex<(bool, bool)>>,
+    pub motion_queued: Rc<Mutex<bool>>,
     pub motion_start: Rc<Mutex<Instant>>,
 }
 
@@ -125,6 +126,7 @@ impl Chassis {
             controller: Rc::new(RwLock::new(controller)),
             dist_travelled: Rc::new(RwLock::new(0.0)),
             motion_running: Rc::new(Mutex::new((false, false))),
+            motion_queued: Rc::new(Mutex::new(false)),
             motion_start: Rc::new(Mutex::new(Instant::now()))
         }
     }
@@ -256,7 +258,7 @@ impl Chassis {
     pub async fn wait_until_done(&self) {
         loop {
             if *self.dist_travelled.read().await == -1.0 { return; }
-            vexide::prelude::sleep(Duration::from_millis(10)).await;
+            vexide::prelude::sleep(Duration::from_millis(5)).await;
         }
     }
 
@@ -266,19 +268,28 @@ impl Chassis {
     /// 
     /// When the motion starts, this function will check to see if the motion is still running, and if not,
     /// return no mutex, but if it is still running, it will set the distance completion variable to 0.0,
-    /// (optionally) reset the local coordinate system, and then return teh motion mutex
-    pub async fn start_motion(&mut self, local_reset: bool) -> Option<MutexGuard<'_, Instant>> {
-        let mut running = self.motion_running.lock().await;
-        if running.0 { running.1 = true; }
-        else { running.0 = true; }
-        drop(running);
-        let mut self_clone = self.clone();
-        let mut mutex = self.motion_start.lock().await;
-        if !self.motion_running.lock().await.0 { drop(mutex); return None; }
-        *self_clone.dist_travelled.write().await = 0.0;
-        if local_reset { self_clone.set_pose(Pose::default(), true, true, false).await; }
-        *mutex = Instant::now();
-        Some(mutex)
+    /// (optionally) reset the local coordinate system, and then return the motion mutex
+    pub async fn start_motion(&mut self, local_reset: bool) -> bool {
+        loop {
+            if !*self.motion_queued.lock().await { break; }
+            vexide::prelude::sleep(Duration::from_millis(10)).await;
+        }
+        *self.motion_queued.lock().await = true;
+
+        loop {
+            if !self.motion_running.lock().await.0  { break; }
+            vexide::prelude::sleep(Duration::from_millis(10)).await;
+        }
+        if *self.motion_queued.lock().await {
+            *self.motion_queued.lock().await = false;
+            self.motion_running.lock().await.0 = true;
+
+            *self.dist_travelled.write().await = 0.0;
+            if local_reset { self.set_pose(Pose::default(), true, true, false).await; }
+            true
+        } else {
+            false
+        }
     }
 
     /// Updates the distance completion variable, this is a wrapper around [`Chassis::get_pose`] that also
@@ -294,17 +305,27 @@ impl Chassis {
 
     /// Ends this motion, stopping the drivetrain, resetting the distance travelled status,
     /// advancing the queue, and discarding the lock on the motion mutex
-    pub async fn end_motion(&mut self, mutex: Option<MutexGuard<'_, Instant>>) {
+    pub async fn end_motion(&mut self) {
         self.tank(0.0, 0.0, true).await;
         *self.dist_travelled.write().await = -1.0;
-        let mut queue = self.motion_running.lock().await;
-        queue.0 = queue.1; queue.1 = false;
-        drop(mutex);
+        let mut running_motion = self.motion_running.lock().await;
+        *running_motion = (false, false);
+    }
+
+    pub async fn pause_motion(&mut self) {
+        self.motion_running.lock().await.1 = true;
+    }
+
+    pub async fn unpause_motion(&mut self) {
+        self.motion_running.lock().await.1 = false;
     }
 
     /// Cancels the execution of the current motion
     pub async fn cancel_motion(&mut self) {
-        self.motion_running.lock().await.0 = false;
+        let mut lock = self.motion_running.lock().await;
+        lock.0 = false;
+        lock.1 = false;
+        drop(lock);
         sleep(Duration::from_millis(10)).await;
     }
 
@@ -314,6 +335,7 @@ impl Chassis {
         lock.0 = false;
         lock.1 = false;
         drop(lock);
+        *self.motion_queued.lock().await = false;
         sleep(Duration::from_millis(10)).await;
     }
 

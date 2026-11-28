@@ -6,6 +6,7 @@ use crate::{chassis::Chassis, math::AngularDirection, motions::turn_to_heading::
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TurnToPointParams {
+    pub asyn: bool = true,
     pub forwards: bool = false,
     pub direction: AngularDirection = AngularDirection::Auto,
     pub max_speed: f64 = 1.0,
@@ -17,15 +18,25 @@ pub struct TurnToPointParams {
 
 impl From<TurnToPointParams> for TurnToHeadingParams {
     fn from(value: TurnToPointParams) -> Self {
-        Self { direction: value.direction, max_speed: value.max_speed, min_speed: value.min_speed, early_exit_range: value.early_exit_range, local: value.local, reset_local_pose: value.reset_local_pose }
+        Self { asyn: value.asyn, direction: value.direction, max_speed: value.max_speed, min_speed: value.min_speed, early_exit_range: value.early_exit_range, local: value.local, reset_local_pose: value.reset_local_pose }
     }
 }
 
 impl Chassis {
     pub async fn turn_to_point(&mut self, x: f64, y: f64, timeout: f64, params: TurnToPointParams) {
-        let mut self_clone = self.clone();
-        let motion_start = self_clone.start_motion(params.reset_local_pose && params.local).await;
-        if motion_start.is_none() { return; }
+        // Queue/start the motion and exit if motions were cancelled
+        if !self.start_motion(params.reset_local_pose && params.local).await { return; };
+
+        // If the motion is an async motion move this to a detached task
+        if params.asyn {
+            let mut clone = self.clone();
+            vexide::prelude::spawn(async move {
+                clone.turn_to_point(x, y, timeout, TurnToPointParams { asyn: false, ..params }).await;
+            }).detach();
+            // Free the motion mutex for the newly spawned async motion
+            self.end_motion().await;
+            return;
+        }
 
         self.angular.write().await.reset();
         let mut pose = self.get_pose(params.local, false, false).await;
@@ -38,7 +49,16 @@ impl Chassis {
             let mut angular = self.angular.write().await;
             let angular_settled = angular.small_exit.get_exit() && angular.large_exit.get_exit();
             drop(angular);
-            if angular_settled || timer.is_done() || !self.motion_running.lock().await.0 {
+            // If the angular PID settled, we've run out of time or the motion was cancelled
+            // then we can end the motion
+            let motion_running = *self.motion_running.lock().await;
+            if !motion_running.1 { timer.resume(); } else {
+                self.tank(0.0, 0.0, true).await;
+                timer.pause();
+                sleep(Duration::from_millis(10)).await;
+                continue;
+            }
+            if !motion_running.0 || angular_settled {
                 break;
             }
 
@@ -53,13 +73,23 @@ impl Chassis {
             sleep(Duration::from_millis(10)).await;
         }
 
-        self.end_motion(motion_start).await;
+        self.end_motion().await;
     }
 
     pub async fn swing_to_point(&mut self, x: f64, y: f64, locked_side: DriveSide, timeout: f64, params: TurnToPointParams) {
-        let mut self_clone = self.clone();
-        let motion_start = self_clone.start_motion(params.reset_local_pose && params.local).await;
-        if motion_start.is_none() { return; }
+        // Queue/start the motion and exit if motions were cancelled
+        if !self.start_motion(params.reset_local_pose && params.local).await { return; };
+
+        // If the motion is an async motion move this to a detached task
+        if params.asyn {
+            let mut clone = self.clone();
+            vexide::prelude::spawn(async move {
+                clone.swing_to_point(x, y, locked_side, timeout, TurnToPointParams { asyn: false, ..params }).await;
+            }).detach();
+            // Free the motion mutex for the newly spawned async motion
+            self.end_motion().await;
+            return;
+        }
 
         self.angular.write().await.reset();
         
@@ -84,7 +114,16 @@ impl Chassis {
             let mut angular = self.angular.write().await;
             let angular_settled = angular.small_exit.get_exit() && angular.large_exit.get_exit();
             drop(angular);
-            if angular_settled || timer.is_done() || !self.motion_running.lock().await.0 {
+            // If the angular PID settled, we've run out of time or the motion was cancelled
+            // then we can end the motion
+            let motion_running = *self.motion_running.lock().await;
+            if !motion_running.1 { timer.resume(); } else {
+                self.tank(0.0, 0.0, true).await;
+                timer.pause();
+                sleep(Duration::from_millis(10)).await;
+                continue;
+            }
+            if !motion_running.0 || angular_settled {
                 break;
             }
 
@@ -111,6 +150,6 @@ impl Chassis {
         }
 
         self.set_brake_mode(brake_mode).await;
-        self.end_motion(motion_start).await;
+        self.end_motion().await;
     }
 }

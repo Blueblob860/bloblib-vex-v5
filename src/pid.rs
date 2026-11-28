@@ -50,7 +50,7 @@ impl Default for Pid {
 /// to easily create a new Pid instance
 pub struct PidBuilder {
     // See struct Pid for explanations
-    pub kp: f64 = 12.5, pub ki: f64 = 0.0, pub kd: f64 = 15.0, pub slew: f64 = 0.1,
+    pub kp: f64 = 12.5, pub ki: f64 = 0.0, pub kd: f64 = 15.0, pub slew: f64 = 0.8,
     pub windup_range: f64 = 4.0, pub sign_flip_reset: bool = false,
     pub int_range: f64 = 0.0,
     pub small_error: f64 = 1.0, pub small_error_timeout: f64 = 1000.0,
@@ -104,7 +104,7 @@ impl Pid {
         let dt = self.prev_pid_update.elapsed().as_secs_f64() * 1000.0;
         self.prev_pid_update = now;
         // Integral error is the sum of all the previous errors multiplied by step size (dt in units of 10ms)
-        self.integral += error * dt * 10.0;
+        self.integral += error * dt * 0.1;
         // Integral error optimizations
         //   - If we cross the target value, then we probably don't need integral error anymore and we can discard it
         //   - If we aren't close to the target value then integral error would unnecessarily increase,
@@ -194,6 +194,10 @@ impl Pid {
         };
         self.prev_slew_err = corrected;
         corrected
+    }
+
+    pub fn update_last(&mut self, last_out: f64) {
+        self.prev_slew_err = last_out;
     }
 }
 

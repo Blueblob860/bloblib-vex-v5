@@ -9,7 +9,7 @@ use crate::{chassis::Chassis, math::angle_error, math::AngularDirection, pose::P
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MoveToPoseParams {
     /// Run this motion in another task
-    pub asyn: bool = false,
+    pub asyn: bool = true,
     /// Move forwards towards the target point/heading
     pub forwards: bool = true,
     /// Custom override for `chassis.horizontal_drift`
@@ -22,12 +22,13 @@ pub struct MoveToPoseParams {
     pub g_lead: f64 = 0.0,
     /// Maximum speed the robot will travel at
     pub max_speed: f64 = 1.0,
+    pub coasting_min_speed: f64 = 0.0,
     /// The range that the robot will start settling to the target point
-    pub close_range: f64 = 1.5,
+    pub stopping_range: f64 = 2.0,
     /// The range at which the robot will prepare to start settling
-    pub settling_range: f64 = 5.0,
+    pub settling_range: f64 = 7.5,
     /// Max speed that the robot can go when settling
-    pub max_settling_speed: f64 = 0.2,
+    pub max_settling_speed: f64 = 0.47,
     /// Minimum speed the robot will travel at, enables motion chaining when != 0
     pub min_speed: f64 = 0.0,
     /// Range at which the boomerang controller should exit at when motion chaining, in inches
@@ -50,19 +51,18 @@ impl Chassis {
     /// parameter in `params`, and the maximum speed while turning can be controlled
     /// with `horizontal_drift` in either the `Chassis` or an argument in `params`
     pub async fn move_to_pose(&mut self, x: f64, y: f64, theta: f64, timeout: f64, mut params: MoveToPoseParams) {
+        // Queue/start the motion and exit if the motion has already been cancelled
+        if !self.start_motion(params.reset_local_pose && params.local).await { return; };
+
         // If the motion is an async motion move this to a detached task
         if params.asyn {
             let mut clone = self.clone();
             vexide::prelude::spawn(async move {
                 clone.move_to_pose(x, y, theta, timeout, MoveToPoseParams { asyn: false, ..params }).await;
             }).detach();
+            self.end_motion().await;
             return;
         }
-
-        // Queue/start the motion and exit if the motion has already been cancelled
-        let mut self_clone = self.clone();
-        let motion_start = self_clone.start_motion(params.reset_local_pose && params.local).await;
-        if motion_start.is_none() { return; }
 
         // Reset linear and angular pids with their exit conditions
         self.linear.write().await.reset();
@@ -76,16 +76,15 @@ impl Chassis {
         params.horizontal_drift = Some(params.horizontal_drift.unwrap_or(self.drivetrain.read().await.horizontal_drift));
 
         // State variables
-        let start_max_speed = params.max_speed;
+        let mut max_speed = params.max_speed;
+        let mut min_speed = params.coasting_min_speed;
         let mut pose = self.get_pose(params.local, true, false).await;
         let mut timer = Timer::new(timeout);
-        let mut settling = false;
-        let mut close = false;
+        let mut stopping = false;
         let mut linear_settled = false;
         let mut prev_same_side = false;
-        let mut prev_linear_out: f64 = 0.0;
 
-        loop {
+        while !timer.is_done() {
             // Update distance completion variable and get the current pose
             pose = self.update_distance(pose, params.local, true, false).await;
 
@@ -95,22 +94,31 @@ impl Chassis {
             
             // Exit if we satisfy the exit conditions, exceeded the time limit or
             // the motion has been canceled prematurely
-            if (close && linear_settled && (angular.small_exit.get_exit() || angular.large_exit.get_exit())) ||
-              timer.is_done() || !self.motion_running.lock().await.0 {
-                drop(linear); drop(angular); break;
+            let motion_running = *self.motion_running.lock().await;
+            if !motion_running.1 { timer.resume(); } else {
+                drop(linear); drop(angular);
+                self.tank(0.0, 0.0, true).await;
+                timer.pause();
+                sleep(Duration::from_millis(10)).await;
+                continue;
+            }
+            if (stopping && linear_settled && (angular.small_exit.get_exit() || angular.large_exit.get_exit())) || !motion_running.0 {
+                drop(linear); drop(angular);
+                break;
             }
             
             // Calculate distance to the target point
             let dist_target = pose.distance(target);
             
             // Check if the robot is close enough to the target to start settling
-            if dist_target < params.close_range && !close {
-                close = true;
-                params.max_speed = prev_linear_out.abs().min(params.max_settling_speed);
-            } else if dist_target < (params.close_range + params.settling_range) && !close {
-                if !settling { settling = true; }
-                params.max_speed =  ((dist_target - params.close_range) / params.settling_range) * 
-                    (start_max_speed - params.max_settling_speed) + params.max_settling_speed;
+            if dist_target <= params.stopping_range && !stopping {
+                stopping = true;
+                max_speed = params.max_settling_speed;
+                min_speed = params.min_speed;
+            } else if dist_target < params.settling_range {
+                let to_stopping = (dist_target - params.stopping_range) / (params.settling_range - params.stopping_range);
+                max_speed = max_speed.min(to_stopping * (params.max_speed - params.max_settling_speed) + params.max_settling_speed);
+                min_speed = min_speed.min(to_stopping * to_stopping * (params.coasting_min_speed - params.min_speed) + params.min_speed);
             }
             
             // Check if the Linear PID has settled
@@ -119,12 +127,13 @@ impl Chassis {
             // Calculate the carrot point position
             let mut carrot = target;
             // If close, then go straight to the target and ignore distance and ghost leads
-            if !close {
+            if !stopping {
                 carrot = carrot - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * params.d_lead * dist_target;
                 // If we are settling then ignore ghost leads and just use distance
-                if !settling {
-                    let init_carrot = target - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * dist_target;
-                    carrot = carrot - (carrot - init_carrot) * params.g_lead;
+                let init_carrot = target - Pose::new(target.theta.sin(), target.theta.cos(), 0.0) * dist_target;
+                let ghost_carrot = carrot - (carrot - init_carrot) * params.g_lead;
+                if pose.distance(ghost_carrot) > pose.distance(carrot) {
+                    carrot = ghost_carrot;
                 }
             }
 
@@ -135,21 +144,22 @@ impl Chassis {
                                     (carrot.x - target.x) * target.theta.cos() + params.early_exit_range;
             let same_side = robot_side == carrot_side;
             // Early exit if close and has crossed the carrot point and the motion is chained
-            if !same_side && prev_same_side && close && params.min_speed != 0.0 { drop(linear); drop(angular); break; }
+            if !same_side && prev_same_side && stopping && params.min_speed != 0.0 { drop(linear); drop(angular); break; }
             prev_same_side = same_side;
         
             // Calculate error
             let adjusted_robot_theta = if params.forwards { pose.theta } else { pose.theta + f64::consts::PI };
             let mut angular_error = -angle_error(adjusted_robot_theta, pose.angle(carrot), true, AngularDirection::Auto);
-            if close {
+            if stopping {
                 let target_error = angle_error(adjusted_robot_theta, target.theta, true, AngularDirection::Auto);
-                angular_error = (dist_target / params.close_range) * (angular_error + target_error) - target_error;
+                angular_error = (dist_target / params.stopping_range) * (angular_error + target_error) - target_error;
             }
             let mut linear_error = pose.distance(carrot);
             // Only cosine scale when settling, multiply by the sign of cosine
             // otherwise because max_slip_speed takes care of linear_out
-            if close { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos(); }
+            if stopping { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos(); }
                 else { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos().signum(); }
+            print!("{angular_error:.3},{linear_error:.2},");
 
             // Update exit conditions
             linear.small_exit.update(linear_error);
@@ -162,35 +172,35 @@ impl Chassis {
             let mut angular_out = angular.update(angular_error.to_degrees());
             
             // Apply restrictions on angular and linear speed
-            angular_out = angular_out.clamp(-params.max_speed, params.max_speed);
-            linear_out = linear_out.clamp(-params.max_speed, params.max_speed);
+            angular_out = angular_out.clamp(-max_speed, max_speed);
+            linear_out = linear_out.clamp(-max_speed, max_speed);
             
             // Constrain linear output by max acceleration (slew)
-            if !close { linear_out = linear.slew(linear_out) };
+            if !stopping { linear_out = linear.slew(linear_out) };
             
             // Constrain linear output by the max speed it can travel at without slipping
             let radius = 1.0 / pose.curvature(carrot).abs();
             let max_slip_speed = (params.horizontal_drift.unwrap() * radius * 9.8).sqrt();
             linear_out = linear_out.clamp(-max_slip_speed, max_slip_speed);
             // Prioritize angular movement over linear movement
-            let overturn = angular_out.abs() + linear_out.abs() - params.max_speed - params.max_speed * params.turn_smoothness;
+            let overturn = angular_out.abs() + linear_out.abs() - max_speed - max_speed * params.turn_smoothness;
             if overturn > 0.0 { linear_out -= if linear_out > 0.0 { overturn } else { -overturn }; }
 
             // Prevent moving in the wrong direction
-            if params.forwards && !close { linear_out = linear_out.max(0.0); }
-            else if !params.forwards && !close { linear_out = linear_out.min(0.0); }
+            if params.forwards && !stopping { linear_out = linear_out.max(0.0); }
+            else if !params.forwards && !stopping { linear_out = linear_out.min(0.0); }
         
             // Constrain linear output by the minimum speed
-            if params.forwards && linear_out < params.min_speed.abs() && linear_out > 0.0 { linear_out = params.min_speed.abs() };
-            if !params.forwards && -linear_out < params.min_speed.abs() && linear_out < 0.0
-                { linear_out = -params.min_speed.abs(); }
+            if params.forwards && linear_out < min_speed.abs() && linear_out > 0.0 { linear_out = min_speed.abs() };
+            if !params.forwards && -linear_out < min_speed.abs() && linear_out < 0.0
+                { linear_out = -min_speed.abs(); }
 
-            prev_linear_out = linear_out;
+            linear.update_last(linear_out);
         
             // Clamp the output to [0.0, 1.0] to prevent oversaturating the motors
             let mut left_power = linear_out + angular_out;
             let mut right_power = linear_out - angular_out;
-            let ratio = left_power.abs().max(right_power.abs()) / params.max_speed.min(1.0);
+            let ratio = left_power.abs().max(right_power.abs()) / max_speed.min(1.0);
             if ratio > 1.0 {
                 left_power /= ratio;
                 right_power /= ratio;
@@ -198,12 +208,12 @@ impl Chassis {
         
             // Move the drivetrain
             drop(linear); drop(angular);
-            self.tank(left_power, right_power, true).await;
+            self.tank(left_power.clamp_magnitude(1.0), right_power.clamp_magnitude(1.0), true).await;
 
             sleep(Duration::from_millis(10)).await;
         }
 
         // Return the motion mutex and exit
-        self.end_motion(motion_start).await;
+        self.end_motion().await;
     }
 }

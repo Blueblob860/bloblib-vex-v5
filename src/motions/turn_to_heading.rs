@@ -14,6 +14,7 @@ pub enum DriveSide {
 /// Extra parameters for turn to heading that didn't fit in the main function
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TurnToHeadingParams {
+    pub asyn: bool = true,
     /// Direction to turn in
     pub direction: AngularDirection = AngularDirection::Auto,
     /// Maximum speed to turn at
@@ -85,10 +86,19 @@ impl Chassis {
     /// Turn to the specified heading, and optionally from a certain direction
     /// specified in `params`
     pub async fn turn_to_heading(&mut self, theta: f64, timeout: f64, params: TurnToHeadingParams) {
-        // Queue/start the motion and exit if the motion was already cancelled
-        let mut self_clone = self.clone();
-        let motion_start = self_clone.start_motion(params.reset_local_pose && params.local).await;
-        if motion_start.is_none() { return; }
+        // Queue/start the motion and exit if motions were cancelled
+        if !self.start_motion(params.reset_local_pose && params.local).await { return; };
+
+        // If the motion is an async motion move this to a detached task
+        if params.asyn {
+            let mut clone = self.clone();
+            vexide::prelude::spawn(async move {
+                clone.turn_to_heading(theta, timeout, TurnToHeadingParams { asyn: false, ..params }).await;
+            }).detach();
+            // Free the motion mutex for the newly spawned async motion
+            self.end_motion().await;
+            return;
+        }
 
         // Reset the angular PID
         self.angular.write().await.reset();
@@ -97,7 +107,7 @@ impl Chassis {
         let mut timer = Timer::new(timeout);
         let mut turn_state = TurnToHeading { params, ..Default::default() };
 
-        loop {
+        while !timer.is_done() {
             // Update our current pose and the distance completion variable
             // This shouldn't change at all since we are just turning
             pose = self.update_distance(pose, params.local, false, false).await;
@@ -108,7 +118,14 @@ impl Chassis {
             drop(angular);
             // If the angular PID settled, we've run out of time or the motion was cancelled
             // then we can end the motion
-            if angular_settled || timer.is_done() || !self.motion_running.lock().await.0 {
+            let motion_running = *self.motion_running.lock().await;
+            if !motion_running.1 { timer.resume(); } else {
+                self.tank(0.0, 0.0, true).await;
+                timer.pause();
+                sleep(Duration::from_millis(10)).await;
+                continue;
+            }
+            if !motion_running.0 || angular_settled {
                 break;
             }
 
@@ -122,16 +139,25 @@ impl Chassis {
         }
 
         // Return the motion mutex
-        self.end_motion(motion_start).await;
+        self.end_motion().await;
     }
 
     /// Turn to the specific heading but also lock one side of the drivetrain
     /// Same params as normal turn to heading
     pub async fn swing_to_heading(&mut self, theta: f64, locked_side: DriveSide, timeout: f64, params: TurnToHeadingParams) {
-        // Queue/start the motion and exit if the motion was already cancelled
-        let mut self_clone = self.clone();
-        let motion_start = self_clone.start_motion(params.reset_local_pose && params.local).await;
-        if motion_start.is_none() { return; }
+        // Queue/start the motion and exit if motions were cancelled
+        if !self.start_motion(params.reset_local_pose && params.local).await { return; };
+
+        // If the motion is an async motion move this to a detached task
+        if params.asyn {
+            let mut clone = self.clone();
+            vexide::prelude::spawn(async move {
+                clone.swing_to_heading(theta, locked_side, timeout, TurnToHeadingParams { asyn: false, ..params }).await;
+            }).detach();
+            // Free the motion mutex for the newly spawned async motion
+            self.end_motion().await;
+            return;
+        }
 
         // Reset the angular PID
         self.angular.write().await.reset();
@@ -163,7 +189,14 @@ impl Chassis {
             let angular_settled = angular.small_exit.get_exit() && angular.large_exit.get_exit();
             drop(angular);
             // And exit if it's settled, we've run out of time, or the motion was cancelled
-            if angular_settled || timer.is_done() || !self.motion_running.lock().await.0 {
+            let motion_running = *self.motion_running.lock().await;
+            if !motion_running.1 { timer.resume(); } else {
+                self.tank(0.0, 0.0, true).await;
+                timer.pause();
+                sleep(Duration::from_millis(10)).await;
+                continue;
+            }
+            if !motion_running.0 || angular_settled {
                 break;
             }
 
@@ -192,6 +225,6 @@ impl Chassis {
 
         // Reset the brake mode and return the motion mutex
         self.set_brake_mode(brake_mode).await;
-        self.end_motion(motion_start).await;
+        self.end_motion().await;
     }
 }
