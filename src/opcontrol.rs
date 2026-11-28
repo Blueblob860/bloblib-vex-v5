@@ -1,15 +1,19 @@
-// #[cfg(not(target_os="vexos"))]
-// use vexide::sync::Mutex;
+#[cfg(not(target_os="vexos"))]
+use vexide::sync::Mutex;
 
 use crate::chassis::Chassis;
 
 // Used to be for testing purposes, working on a simulator using RoboScope
 // and vex-sdk-desktop to replace this and add proper physics support
-// #[cfg(not(target_os="vexos"))]
-// pub(crate) static DRIVE_POS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
+#[cfg(not(target_os="vexos"))]
+pub(crate) static DRIVE_POS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
+#[cfg(not(target_os="vexos"))]
+pub(crate) static DRIVE_VEL: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
+#[cfg(not(target_os="vexos"))]
+pub(crate) static DRIVE_VOLTS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
 
 impl Chassis {
-    // #[cfg(target_os="vexos")]
+    #[cfg(target_os="vexos")]
     /// Tank drive control, sends a voltage to the left and right sides of the drivetrain
     /// Can optionally curve the input based on a predefined curve in the [`Chassis`]
     pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
@@ -22,18 +26,18 @@ impl Chassis {
         }
     }
 
-    // #[cfg(not(target_os="vexos"))]
-    // pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
-    //     use vexide::smart::SmartDevice;
-    //     let mut pos = DRIVE_POS.lock().await;
-    //     if disable_drive_curve {
-    //         self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += left * 9.0; });
-    //         self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += right * 9.0; });
-    //     } else {
-    //         self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += self.throttle.curve(left) * 9.0; });
-    //         self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { pos[m.motor.port_number() as usize - 1] += self.throttle.curve(right) * 9.0; });
-    //     }
-    // }
+    #[cfg(not(target_os="vexos"))]
+    pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
+        use vexide::smart::SmartDevice;
+        let mut volts = DRIVE_VOLTS.lock().await;
+        if disable_drive_curve {
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { volts[m.motor.port_number() as usize - 1] = left * m.motor.max_voltage(); });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { volts[m.motor.port_number() as usize - 1] = right * m.motor.max_voltage(); });
+        } else {
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { volts[m.motor.port_number() as usize - 1] = self.throttle.curve(left) * m.motor.max_voltage(); });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { volts[m.motor.port_number() as usize - 1] = self.throttle.curve(right) * m.motor.max_voltage(); });
+        }
+    }
 
     /// Arcade control, takes a target voltage for linear motion, one for anglular motion and combines them together
     /// When the resulting voltages add up to >100% max voltage, they are desaturated to fit the range, with

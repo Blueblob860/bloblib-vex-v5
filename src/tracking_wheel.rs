@@ -46,16 +46,16 @@ impl Encoder for Motor {
     type Error = PortError;
 
     fn position(&self) -> Result<Angle, Self::Error> {
-        // #[cfg(target_os="vexos")]
-        self.position()
+        #[cfg(target_os="vexos")]
+        return self.position();
 
-        // #[cfg(not(target_os="vexos"))]
-        // return Ok({
-        //     use crate::opcontrol::DRIVE_POS;
-        //     use vexide::smart::SmartDevice;
-        // 
-        //     Angle::from_degrees(DRIVE_POS.lock_blocking()[self.port_number() as usize - 1])
-        // });
+        #[cfg(not(target_os="vexos"))]
+        return Ok({
+            use crate::opcontrol::DRIVE_POS;
+            use vexide::smart::SmartDevice;
+        
+            Angle::from_degrees(DRIVE_POS.lock_blocking()[self.port_number() as usize - 1])
+        });
     }
 
     fn encoder_type(&self) -> EncoderType {
@@ -71,16 +71,17 @@ impl Encoder for Motor {
     }
 
     fn reset(&mut self) -> Result<(), Self::Error> {
-        // #[cfg(target_os="vexos")]
-        self.reset_position()
-        // #[cfg(not(target_os="vexos"))]
-        // return {
-        //     use crate::opcontrol::DRIVE_POS;
-        //     use vexide::smart::SmartDevice;
-        // 
-        //     DRIVE_POS.lock_blocking()[self.port_number() as usize - 1] = 0.0;
-        //     Ok(())
-        // };
+        #[cfg(target_os="vexos")]
+        return self.reset_position();
+
+        #[cfg(not(target_os="vexos"))]
+        return {
+            use crate::opcontrol::DRIVE_POS;
+            use vexide::smart::SmartDevice;
+        
+            DRIVE_POS.lock_blocking()[self.port_number() as usize - 1] = 0.0;
+            Ok(())
+        };
     }
 }
 
@@ -146,7 +147,7 @@ impl<T: Encoder<Error = PortError>> Encoder for Vec<T> {
     fn encoder_type(&self) -> EncoderType {
         // Returns the encoder type of the first encoder in the list, since motors are probably in order
         // of cartridge anyway
-        if self.is_empty() { EncoderType::GreenMotor } else { self.first().unwrap().encoder_type() }
+        if self.is_empty() { EncoderType::BlueMotor } else { self.first().unwrap().encoder_type() }
     }
 
     fn reset(&mut self) -> Result<(), Self::Error> {

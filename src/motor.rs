@@ -229,7 +229,16 @@ impl FilteredMotor {
     /// Reset the position of the motor to 0
     pub fn reset_position(&mut self) -> Result<(), PortError> {
         self.position = 0.0;
-        self.motor.reset_position()
+        #[cfg(target_os = "vexos")]
+        return self.motor.reset_position();
+        #[cfg(not(target_os = "vexos"))]
+        return {
+            use crate::opcontrol::DRIVE_POS;
+            if let Some(mut p) = DRIVE_POS.try_lock() {
+                p[self.motor.port_number() as usize] = 0.0;
+            }
+            Ok(())
+        }
     }
 
     pub fn target(&self) -> MotorControl {
@@ -297,16 +306,17 @@ impl Encoder for FilteredMotor {
     type Error = PortError;
 
     fn position(&self) -> Result<Angle, Self::Error> {
-        // #[cfg(target_os="vexos")]
+        #[cfg(target_os="vexos")] {
         self.motor.validate_port()?;
-        Ok(Angle::from_degrees(self.position))
-        // #[cfg(not(target_os="vexos"))]
-        // return Ok({
-        //     use crate::opcontrol::DRIVE_POS;
-        //     use vexide::smart::SmartDevice;
-        // 
-        //     Angle::from_degrees(DRIVE_POS.lock_blocking()[self.motor.port_number() as usize - 1])
-        // });
+        return Ok(Angle::from_degrees(self.position));
+        }
+        #[cfg(not(target_os="vexos"))]
+        return Ok({
+            use crate::opcontrol::DRIVE_POS;
+            use vexide::smart::SmartDevice;
+        
+            Angle::from_degrees(DRIVE_POS.lock_blocking()[self.motor.port_number() as usize - 1])
+        });
     }
 
     fn encoder_type(&self) -> EncoderType {
@@ -317,7 +327,7 @@ impl Encoder for FilteredMotor {
                 Gearset::Blue  => EncoderType::BlueMotor,
             }
         } else {
-            EncoderType::GreenMotor
+            EncoderType::BlueMotor
         }
     }
 
