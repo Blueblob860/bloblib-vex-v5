@@ -55,7 +55,7 @@ impl Chassis {
 
         while !timer.is_done() {
             pose = self.update_distance(pose, params.local, true, false).await;
-            print!("{:.3},{:.3},{:.3},", pose.x, pose.y, pose.theta);
+            // print!("{:.3},{:.3},{:.3},", pose.x, pose.y, pose.theta);
 
             let sample = profile.sample_cache(timer.get_time_passed() / 1000.0);
 
@@ -90,7 +90,7 @@ impl Chassis {
             }
             left *= 60.0 / (3.25 * f64::consts::PI) * 48.0/36.0;
             right *= 60.0 / (3.25 * f64::consts::PI) * 48.0/36.0;
-            print!("{:.3},{:.3},{:.3},", left, right, timer.get_time_passed() / 1000.0);
+            // print!("{:.3},{:.3},{:.3},", left, right, timer.get_time_passed() / 1000.0);
             
             self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(left); });
             self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(right); });
