@@ -8,7 +8,7 @@ use vexide::sync::RwLock;
 /// units are in percent, and max output is supposed to be 1.0
 pub struct Pid {
     // Classical PID Constants in percent of max output (1.0)
-    pub kp: f64 = 0.125, pub ki: f64 = 0.0, pub kd: f64 = 0.150,
+    pub kp: f64 = 12.5, pub ki: f64 = 0.0, pub kd: f64 = 15.0,
     // Integral Error Optimizations
     // Windup range prevents the integral error from growing if the error is too high
     // Sign flip reset resets integral error if it flips signs
@@ -25,7 +25,7 @@ pub struct Pid {
     // DC Motor feedforward constants
     // Ks is how much voltage you need to overcome friction
     // Kv is how much voltage you need to maintain a certain velocity
-    // Ka is how much voltage you need to maintain a certain acceleration
+    // Ka is how much voltage you need to create some acceleration
     // All units in percent of max voltage, see fn update_dcff for more info
     pub ks: f64 = 0.0, pub kv: f64 = 0.0, pub ka: f64 = 0.0,
     // FB mask is the scale on the tanh mask on the PI controller should be for DCFF commands
@@ -48,16 +48,17 @@ impl Default for Pid {
 
 /// Convenience struct to specify all the Pid variables in one place
 /// to easily create a new Pid instance
+#[derive(Clone, Copy)]
 pub struct PidBuilder {
     // See struct Pid for explanations
-    pub kp: f64 = 12.5, pub ki: f64 = 0.0, pub kd: f64 = 15.0, pub slew: f64 = 0.8,
+    pub kp: f64 = 10.0, pub ki: f64 = 0.0, pub kd: f64 = 3.0, pub slew: f64 = 0.8,
     pub windup_range: f64 = 4.0, pub sign_flip_reset: bool = false,
     pub int_range: f64 = 0.0,
     pub small_error: f64 = 1.0, pub small_error_timeout: f64 = 1000.0,
     pub large_error: f64 = 5.0, pub large_error_timeout: f64 = 4000.0,
 
-    pub ks: f64 = 0.0, pub kv: f64 = 0.0, pub ka: f64 = 0.0,
-    pub fb_mask: f64 = 0.0,
+    pub ks: f64 = 1.04549520594, pub kv: f64 = 0.941565880772, pub ka: f64 = 0.109389029978,
+    pub fb_mask: f64 = 0.03,
 }
 
 impl From<PidBuilder> for Pid {
@@ -142,26 +143,27 @@ impl Pid {
 
         // Calculate the integral, uses the same optimizations as traditional PID control
         // It is recommended to not use sign_flip_reset and instead bound integral error more tightly
-        self.integral += error * dt * 10.0;
+        self.integral += error * dt * 0.1;
         if (error.signum() != self.prev_err.signum() && self.sign_flip_reset)
             || (error.abs() > self.windup_range && self.windup_range != 0.0) {
             self.integral = 0.0;
         }
         self.integral = self.integral.clamp_magnitude(self.int_range);
-
+        
         // Only use feedback control when the motor has gotten up to speed
         // This can help reduce chatter in the geartrain
-        let fb_mask = (error.abs() * 10.0).tanh();
+        let fb_mask = (error.abs() * self.fb_mask).tanh();
+        // if error.is_nan() && !vel_target.is_nan() { println!("uh oh"); }
         // Traditional PI loop
         ((self.kp * error / 100.0)
             + (self.ki * self.integral / 100.0)) * fb_mask
             // Static friction coefficient, try and leave this a lil
             // lower than necessary to account for tolerances
-            + (self.ks * vel.signum() / 100.0)
+            + (self.ks * vel_target.signum() / 100.0)
             // Velocity coefficent, how much voltage do you need to maintain x velocity units
-            + (self.kv * vel / 100.0)
-            // Acceleration coefficent, how much voltage do you need to get closer to 0 acceleration
-            + (self.ka * accel / 100.0)
+            + (self.kv * vel_target / 100.0)
+            // Acceleration coefficent, how much voltage do you need to maintain an acceleration
+            + (self.ka * 200.0 / 100.0)
     }
 
     /// Reset this `Pid`, along with the associated slew state and [`ExitCondition`]s

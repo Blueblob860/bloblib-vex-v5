@@ -1,8 +1,8 @@
 #![feature(default_field_values)]
 
-use std::time::{Duration, Instant};
+use std::time::{Duration};
 
-use bloblib::prelude::*;
+use bloblib::{mp::ramsete::RamseteParams, prelude::*};
 
 struct Robot {
     chassis: Chassis,
@@ -12,15 +12,23 @@ struct Robot {
 impl Compete for Robot {
     async fn autonomous(&mut self) {
         println!("Autonomous!");
-        // self.chassis.tank(1.0, 1.0, true).await;
-        // sleep(Duration::from_secs(1)).await;
+
+        let mut profile = TrapMotionProfile::new(vec![
+            Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0))
+        ], 49.7387108135/5.0, 74.6080662203/5.0, 49.7387108135/5.0);
+        profile.build_cache_async(10.625, 0.5 * 6.5).await;
+        self.chassis.ramsete_follow(profile, 14000.0, RamseteParams { .. }).await;
+        //self.chassis.tank(1.0,1.0, true).await;
+        // self.chassis.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(200.0); });
+        // self.chassis.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(200.0); });
+        //sleep(Duration::from_millis(250)).await;
         //let mut timer = Instant::now();
-        self.chassis.move_to_pose(12.0, 12.0, 0.0, 5000.0, MoveToPoseParams { .. }).await;
-        self.chassis.wait_until_distance(5.0).await;
-        self.chassis.pause_motion().await;
-        sleep(Duration::from_millis(500)).await;
-        self.chassis.unpause_motion().await;
-        self.chassis.wait_until_done().await;
+        //self.chassis.move_to_pose(12.0, 12.0, 0.0, 5000.0, MoveToPoseParams { asyn: false, .. }).await;
+        //self.chassis.wait_until_distance(5.0).await;
+        //self.chassis.pause_motion().await;
+        //sleep(Duration::from_millis(500)).await;
+        //self.chassis.unpause_motion().await;
+        //self.chassis.wait_until_done().await;
         // println!("{:?}", self.chassis.get_pose(false, false, false).await);
         // println!("Done!");
         //self.chassis.move_to_pose(0.0, 0.0, 0.0, 5000.0, MoveToPoseParams { forwards: false, .. }).await;
@@ -72,19 +80,20 @@ impl Compete for Robot {
 
 #[vexide::main]
 async fn main(peripherals: Peripherals) {
+    let motor_pid = PidBuilder { kp: 0.469803558258, ki: 4.03542079855, .. };
     // Drivetrain struct
     let drive = Drivetrain::new(
         // Left Side Motors
         vec![
-            Motor::new(peripherals.port_4, Gearset::Blue, Direction::Forward),
-            Motor::new(peripherals.port_3, Gearset::Blue, Direction::Reverse),
-            Motor::new(peripherals.port_11, Gearset::Blue, Direction::Reverse)
+            Motor::new_filtered(peripherals.port_4, Gearset::Blue, Direction::Forward, motor_pid.into(), FilterType::EmaFilter(EmaFilter::default())),
+            Motor::new_filtered(peripherals.port_3, Gearset::Blue, Direction::Reverse, motor_pid.into(), FilterType::EmaFilter(EmaFilter::default())),
+            Motor::new_filtered(peripherals.port_11, Gearset::Blue, Direction::Reverse, motor_pid.into(), FilterType::EmaFilter(EmaFilter::default()))
         ],
         // Right Side Motors
         vec![
-            Motor::new(peripherals.port_8, Gearset::Blue, Direction::Forward),
-            Motor::new(peripherals.port_9, Gearset::Blue, Direction::Forward),
-            Motor::new(peripherals.port_20, Gearset::Blue, Direction::Reverse)
+            Motor::new_filtered(peripherals.port_8, Gearset::Blue, Direction::Forward, motor_pid.into(), FilterType::EmaFilter(EmaFilter::default())),
+            Motor::new_filtered(peripherals.port_9, Gearset::Blue, Direction::Forward, motor_pid.into(), FilterType::EmaFilter(EmaFilter::default())),
+            Motor::new_filtered(peripherals.port_20, Gearset::Blue, Direction::Reverse, motor_pid.into(), FilterType::EmaFilter(EmaFilter::default()))
         ],
         10.675, // Track Width
         3.25, // Wheel Size

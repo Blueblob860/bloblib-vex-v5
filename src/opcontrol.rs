@@ -13,29 +13,30 @@ pub(crate) static DRIVE_VEL: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
 pub(crate) static DRIVE_VOLTS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
 
 impl Chassis {
-    #[cfg(target_os="vexos")]
+    //#[cfg(target_os="vexos")]
     /// Tank drive control, sends a voltage to the left and right sides of the drivetrain
     /// Can optionally curve the input based on a predefined curve in the [`Chassis`]
     pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
         if disable_drive_curve {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(left); });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(right); });
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(left * m.max_voltage()); });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(right * m.max_voltage()); });
         } else {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(self.throttle.curve(left)); });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(self.throttle.curve(right)); });
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(self.throttle.curve(left * m.max_voltage())); });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.set_voltage(self.throttle.curve(right * m.max_voltage())); });
         }
     }
 
     #[cfg(not(target_os="vexos"))]
+    #[cfg(not(feature = "vel_filtering"))]
     pub async fn tank(&mut self, left: f64, right: f64, disable_drive_curve: bool) {
         use vexide::smart::SmartDevice;
         let mut volts = DRIVE_VOLTS.lock().await;
         if disable_drive_curve {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { volts[m.motor.port_number() as usize - 1] = left * m.motor.max_voltage(); });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { volts[m.motor.port_number() as usize - 1] = right * m.motor.max_voltage(); });
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { volts[m.port_number() as usize - 1] = left * m.max_voltage(); });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { volts[m.port_number() as usize - 1] = right * m.max_voltage(); });
         } else {
-            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { volts[m.motor.port_number() as usize - 1] = self.throttle.curve(left) * m.motor.max_voltage(); });
-            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { volts[m.motor.port_number() as usize - 1] = self.throttle.curve(right) * m.motor.max_voltage(); });
+            self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { volts[m.port_number() as usize - 1] = self.throttle.curve(left) * m.max_voltage(); });
+            self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { volts[m.port_number() as usize - 1] = self.throttle.curve(right) * m.max_voltage(); });
         }
     }
 

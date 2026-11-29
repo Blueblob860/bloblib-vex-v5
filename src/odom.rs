@@ -99,9 +99,17 @@ impl OdomLoop {
     pub async fn update(&mut self) {
         // Update the current state of all sensors
         let sensors = self.sensors.read().await;
-        let drive = self.drivetrain.read().await;
+        let mut drive = self.drivetrain.write().await;
+
+        #[cfg(feature = "vel_filtering")] {
+            drive.left_motors.iter_mut().for_each(|m| { let _ = m.update(); });
+            drive.right_motors.iter_mut().for_each(|m| { let _ = m.update(); });
+        }
+
         let ld = drive.left_motors.position().unwrap_or(Angle::ZERO).as_radians() * drive.gear_ratio * drive.wheel_size / 2.0;
         let rd = drive.right_motors.position().unwrap_or(Angle::ZERO).as_radians() * drive.gear_ratio * drive.wheel_size / 2.0;
+        drop(drive);
+
         let v1 = if let Some(v1) = &sensors.vertical_1 { v1.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
         let v2 = if let Some(v2) = &sensors.vertical_2 { v2.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
         let h1 = if let Some(h1) = &sensors.horizontal_1 { h1.get_distance_traveled().unwrap_or(0.0) } else { 0.0 };
@@ -230,7 +238,6 @@ impl OdomLoop {
                 {
                     let mass = 6.5;
                     let wheel_dia = (2.75 * 2.54) / 100.0;
-                    let track_width = (10.625 * 2.54) / 100.0;
                     let n_wheel = 9.81 * mass / 4.0;
                     let coeff_rolling_res = 0.0091;
                     let coeff_visc_frict = 0.025;
@@ -296,16 +303,17 @@ impl OdomLoop {
 
                     left_velocity = 197.8669892961124 * left_momentum - 107.65800467857663 * right_momentum;
                     right_velocity = -107.65800467857663 * left_momentum + 197.8669892961124 * right_momentum;
+                    // print!("({left_velocity:.2},{right_velocity:.2}),");
 
                     drive.left_motors.iter_mut().for_each(|m| {
                         let port = m.motor.port_number() as usize - 1;
-                        pos[port] += vel[port] / (wheel_dia * f64::consts::PI) * 360.0 * dt;
+                        pos[port] += vel[port] * (180.0) / (wheel_dia * f64::consts::PI * f64::consts::PI) * dt;
                         vel[port] = left_velocity;
                     });
 
                     drive.right_motors.iter_mut().for_each(|m| {
                         let port = m.motor.port_number() as usize - 1;
-                        pos[port] += vel[port] / (wheel_dia * f64::consts::PI) * 360.0 * dt;
+                        pos[port] += vel[port] * (180.0) / (wheel_dia * f64::consts::PI * f64::consts::PI) * dt;
                         vel[port] = right_velocity;
                         // print!("{:.0}, {:.2}; ", pos[port], vel[port] / (wheel_dia * f64::consts::PI) * 60.0);
                     });

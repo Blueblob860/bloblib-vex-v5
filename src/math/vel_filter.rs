@@ -23,16 +23,16 @@ impl EmaFilter {
             self.previous_val = value;
             self.prev_update = Some(current_time);
         } else {
-            let dt = current_time.duration_since(self.prev_update.unwrap()).as_secs_f64() * 100.0;
+            let dt = current_time.duration_since(self.prev_update.unwrap()).as_secs_f64();
             self.prev_update = Some(current_time);
-            self.previous_val += (1.0 - (dt / self.smoothing)).exp() * (value - self.previous_val);
+            self.previous_val += (1.0 - (dt / self.smoothing)).exp().clamp(0.0, 1.0) * (value - self.previous_val);
         }
         self.previous_val
     }
 
     /// Update the value of this `EmaFilter`, but use a precomputed value for delta time
     pub fn update_dt(&mut self, value: f64, dt: f64) -> f64 {
-        self.previous_val += (1.0 - (dt / self.smoothing)).exp() * (value - self.previous_val);
+        self.previous_val += (1.0 - (dt / self.smoothing)).exp().clamp(0.0, 1.0) * (value - self.previous_val);
         self.previous_val
     }
 

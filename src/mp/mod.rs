@@ -31,12 +31,12 @@ impl TrapMotionProfile {
     /// and actual maximum velocity
     pub fn new(curves: Vec<Curve>, max_accel: f64, max_vel: f64, max_decel: f64) -> Self {
         let mut out = Self { max_accel, max_vel, max_decel, curves, ..Default::default() };
-        out.apply_to_curve();
+        out.apply_to_curves();
         out
     }
 
     /// Applies the held curve to the motion profile
-    pub(crate) fn apply_to_curve(&mut self) {
+    pub(crate) fn apply_to_curves(&mut self) {
         self.curve_len = self.curves.iter().map(|c| c.length).sum();
         self.actual_max_vel = self.max_vel
             .min(((2.0*self.max_accel*self.max_decel*self.curve_len) / (self.max_accel+self.max_decel)).sqrt());
@@ -67,9 +67,10 @@ impl TrapMotionProfile {
     /// Takes both a distance and t value to reduce redundant computation
     pub fn get_max_vels(&self, dist: f64, t: f64, track_width: f64, horizontal_drift: f64) -> (f64, f64) {
         let max_vel = self.get_raw_max_vel(dist);
-        let curvature = self.curves[(t.floor() as usize).min(self.curves.len() - 1)].sample_curvature(t.rem_euclid(1.0)).abs();
-        let linear = ((2.0 * max_vel) / (2.0 + track_width * curvature).max(1E-6))
-            .min((9.81 * horizontal_drift / curvature.max(1E-6)).sqrt());
+        let curvature = self.curves[(t.floor() as usize).min(self.curves.len() - 1)].sample_curvature(t.rem_euclid(1.0));
+        let cv_abs = curvature.abs();
+        let linear = ((2.0 * max_vel) / (2.0 + track_width * cv_abs).max(1E-6))
+            .min((9.81 * horizontal_drift / cv_abs.max(1E-6)).sqrt());
         let angular = curvature * linear;
         (linear, angular)
     }
@@ -135,12 +136,15 @@ impl TrapMotionProfile {
             let curve_ind = (new_t_floor as usize).min(self.curves.len() - 1);
             d1 = self.curves[curve_ind].sample_d1(prev_t - new_t_floor);
             self.cache.push((time, self.curves[curve_ind].sample(prev_t - new_t_floor), d1.x.atan2(d1.y), vel));
+            // print!("{time:.3},{:.3},{:.3},{:.3},{:.3},{:.3},",self.curves[curve_ind].sample(prev_t - new_t_floor).x, self.curves[curve_ind].sample(prev_t - new_t_floor).y,d1.x.atan2(d1.y),vel.0,vel.1);
         }
     }
 
     /// Sample the cache at a specified time in seconds
     /// 
     /// If the time is out of bounds then this will return None
+    /// 
+    /// Output is of the format Pos, Heading, Linear Vel, Angular Vel
     pub fn sample_cache(&mut self, t: f64) -> Option<(Point, f64, f64, f64)> {
         if t >= self.cache.last()?.0 || t < 0.0 { return None; }
         let mut sample_pos = self.last_sample;

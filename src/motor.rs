@@ -1,5 +1,8 @@
 #[cfg(feature = "vel_filtering")]
 use std::time::Duration;
+#[cfg(feature = "vel_filtering")]
+#[cfg(not(target_os = "vexos"))]
+use std::time::Instant;
 
 use vexide::smart::motor::Motor;
 #[cfg(feature = "vel_filtering")]
@@ -31,7 +34,10 @@ pub struct FilteredMotor {
     pub(crate) filter: FilterType,
 
     // State Vars
+    #[cfg(target_os = "vexos")]
     pub(crate) last_update: LowResolutionTime,
+    #[cfg(not(target_os = "vexos"))]
+    pub(crate) last_update: Instant,
     pub(crate) velocity_target: Option<f64>,
     pub(crate) position: f64,
     pub(crate) velocity: f64,
@@ -50,7 +56,10 @@ impl FilteredMotor {
             vel_pid: Pid::default(),
             filter: FilterType::EmaFilter(EmaFilter::default()),
 
+            #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
+            #[cfg(not(target_os = "vexos"))]
+            last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -68,7 +77,10 @@ impl FilteredMotor {
             vel_pid: Pid::default(),
             filter: FilterType::EmaFilter(EmaFilter::default()),
 
+            #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
+            #[cfg(not(target_os = "vexos"))]
+            last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -89,7 +101,10 @@ impl FilteredMotor {
             vel_pid: pid,
             filter,
 
+            #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
+            #[cfg(not(target_os = "vexos"))]
+            last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -110,7 +125,10 @@ impl FilteredMotor {
             vel_pid: pid,
             filter,
 
+            #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
+            #[cfg(not(target_os = "vexos"))]
+            last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -131,7 +149,10 @@ impl FilteredMotor {
             vel_pid: pid,
             filter,
 
+            #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
+            #[cfg(not(target_os = "vexos"))]
+            last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -145,9 +166,16 @@ impl FilteredMotor {
     /// set voltage based on the set velocity target
     pub fn update(&mut self) -> Result<(), PortError> {
         // Use the motor's internal timestamp to calculate ΔT since the times motors update data can vary
+        #[cfg(target_os = "vexos")]
         let now = self.motor.timestamp().unwrap_or(LowResolutionTime::EPOCH);
+        #[cfg(not(target_os = "vexos"))]
+        let now = Instant::now();
         // If we haven't updated the motor since reset, just set the current position and return
+        #[cfg(target_os = "vexos")]
         let mut position = self.motor.position()?.as_degrees();
+        #[cfg(not(target_os = "vexos"))]
+        let mut position = crate::opcontrol::DRIVE_POS.lock_blocking()[self.motor.port_number() as usize - 1];
+        #[cfg(target_os = "vexos")]
         if self.last_update == LowResolutionTime::EPOCH {
             self.last_update = now;
             self.position = position;
@@ -160,9 +188,11 @@ impl FilteredMotor {
         self.last_update = now;
 
         // Temporary variables for position and velocity
-        position = self.motor.position().unwrap().as_degrees();
+        #[cfg(target_os = "vexos")] {
+            position = self.motor.position().unwrap().as_degrees();
+        }
         let mut velocity = (position - self.position) / dt;
-
+        
         // Apply the currently set filter to the motor's position, and if used, position to get a consistent
         // velocity reading
         match &mut self.filter {
@@ -176,6 +206,7 @@ impl FilteredMotor {
                 (position, velocity) = f.update(position, velocity, dt);
             }
         }
+        // print!("{velocity:.3},");
 
         // Set acceleration, velocity, and position
         // Acceleration isn't filtered as it isn't intended to be used for something other than debugging purposes
@@ -183,10 +214,19 @@ impl FilteredMotor {
         self.velocity = velocity;
         self.position = position;
 
+        // print!("({dt:.4},{velocity:.3}),");
         // If there's a velocity target, use the user-defined motor PI+FF controller to try and reach it
         if let Some(target) = self.velocity_target {
             let mut pid_out = self.vel_pid.update_dcff(velocity, target);
-            pid_out = pid_out.clamp(-1.0, 1.0) * self.motor.max_voltage();
+            if pid_out.is_nan() && !target.is_nan() && !velocity.is_nan() {
+               // println!("uh oh {target:.3}, {velocity:.3}");
+            }
+            pid_out = pid_out.clamp_magnitude(1.0) * self.motor.max_voltage();
+            #[cfg(not(target_os = "vexos"))] {
+                use crate::opcontrol::DRIVE_VOLTS;
+                DRIVE_VOLTS.lock_blocking()[self.port_number() as usize - 1] = pid_out;
+            }
+            #[cfg(target_os = "vexos")]
             let _ = self.motor.set_voltage(pid_out);
         }
         Ok(())
@@ -195,9 +235,17 @@ impl FilteredMotor {
     /// Directly set the motor's voltage target, resetting the velocity target
     /// Takes in a percentage of max voltage, from -1.0 to 1.0, and handles multiplication by motor.max_voltage()
     pub fn set_voltage(&mut self, volts: f64) -> Result<(), PortError> {
-        self.motor.set_voltage(volts * self.motor.max_voltage())?;
         self.velocity_target = None;
+        #[cfg(not(target_os = "vexos"))] {
+            use crate::opcontrol::DRIVE_VOLTS;
+            DRIVE_VOLTS.lock_blocking()[self.port_number() as usize - 1] = volts;
+        }
+        self.motor.set_voltage(volts)?;
         Ok(())
+    }
+
+    pub const fn max_voltage(&self) -> f64 {
+        self.motor.max_voltage()
     }
     
     /// Get the current filtered velocity of the motor
@@ -208,9 +256,8 @@ impl FilteredMotor {
 
     /// Set a target velocity for the motor to reach, takes a velocity in degrees/sec
     pub fn move_velocity(&mut self, velocity: f64) -> Result<(), PortError> {
-        self.motor.validate_port()?;
-        self.vel_pid.reset();
         self.velocity_target = Some(velocity);
+        self.motor.validate_port()?;
         Ok(())
     }
 
@@ -298,6 +345,10 @@ impl FilteredMotor {
     /// Set the [`BrakeMode`] of the motor, wrapper for [`Motor::brake`]
     pub fn brake(&mut self, mode: BrakeMode) -> Result<(), PortError> {
         self.motor.brake(mode)
+    }
+
+    pub fn port_number(&self) -> u8 {
+        self.motor.port_number()
     }
 }
 

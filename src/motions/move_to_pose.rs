@@ -159,7 +159,6 @@ impl Chassis {
             // otherwise because max_slip_speed takes care of linear_out
             if stopping { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos(); }
                 else { linear_error *= angle_error(pose.theta, pose.angle(carrot), true, AngularDirection::Auto).cos().signum(); }
-            print!("{angular_error:.3},{linear_error:.2},");
 
             // Update exit conditions
             linear.small_exit.update(linear_error);
