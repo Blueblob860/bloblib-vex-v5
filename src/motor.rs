@@ -1,8 +1,8 @@
 #[cfg(feature = "vel_filtering")]
 use std::time::Duration;
-#[cfg(feature = "vel_filtering")]
-#[cfg(not(target_os = "vexos"))]
-use std::time::Instant;
+// #[cfg(feature = "vel_filtering")]
+// #[cfg(not(target_os = "vexos"))]
+// use std::time::Instant;
 
 use vexide::smart::motor::Motor;
 #[cfg(feature = "vel_filtering")]
@@ -34,10 +34,10 @@ pub struct FilteredMotor {
     pub(crate) filter: FilterType,
 
     // State Vars
-    #[cfg(target_os = "vexos")]
+    // #[cfg(target_os = "vexos")]
     pub(crate) last_update: LowResolutionTime,
-    #[cfg(not(target_os = "vexos"))]
-    pub(crate) last_update: Instant,
+    // #[cfg(not(target_os = "vexos"))]
+    // pub(crate) last_update: Instant,
     pub(crate) velocity_target: Option<f64>,
     pub(crate) position: f64,
     pub(crate) velocity: f64,
@@ -56,10 +56,10 @@ impl FilteredMotor {
             vel_pid: Pid::default(),
             filter: FilterType::EmaFilter(EmaFilter::default()),
 
-            #[cfg(target_os = "vexos")]
+            // #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
-            #[cfg(not(target_os = "vexos"))]
-            last_update: Instant::now(),
+            // #[cfg(not(target_os = "vexos"))]
+            // last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -77,10 +77,10 @@ impl FilteredMotor {
             vel_pid: Pid::default(),
             filter: FilterType::EmaFilter(EmaFilter::default()),
 
-            #[cfg(target_os = "vexos")]
+            // #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
-            #[cfg(not(target_os = "vexos"))]
-            last_update: Instant::now(),
+            // #[cfg(not(target_os = "vexos"))]
+            // last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -101,10 +101,10 @@ impl FilteredMotor {
             vel_pid: pid,
             filter,
 
-            #[cfg(target_os = "vexos")]
+            // #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
-            #[cfg(not(target_os = "vexos"))]
-            last_update: Instant::now(),
+            // #[cfg(not(target_os = "vexos"))]
+            // last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -125,10 +125,10 @@ impl FilteredMotor {
             vel_pid: pid,
             filter,
 
-            #[cfg(target_os = "vexos")]
+            // #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
-            #[cfg(not(target_os = "vexos"))]
-            last_update: Instant::now(),
+            // #[cfg(not(target_os = "vexos"))]
+            // last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -149,10 +149,10 @@ impl FilteredMotor {
             vel_pid: pid,
             filter,
 
-            #[cfg(target_os = "vexos")]
+            // #[cfg(target_os = "vexos")]
             last_update: LowResolutionTime::EPOCH,
-            #[cfg(not(target_os = "vexos"))]
-            last_update: Instant::now(),
+            // #[cfg(not(target_os = "vexos"))]
+            // last_update: Instant::now(),
             velocity_target: None,
             position: 0.0,
             velocity: 0.0,
@@ -166,16 +166,16 @@ impl FilteredMotor {
     /// set voltage based on the set velocity target
     pub fn update(&mut self) -> Result<(), PortError> {
         // Use the motor's internal timestamp to calculate ΔT since the times motors update data can vary
-        #[cfg(target_os = "vexos")]
+        // #[cfg(target_os = "vexos")]
         let now = self.motor.timestamp().unwrap_or(LowResolutionTime::EPOCH);
-        #[cfg(not(target_os = "vexos"))]
-        let now = Instant::now();
+        // #[cfg(not(target_os = "vexos"))]
+        // let now = Instant::now();
         // If we haven't updated the motor since reset, just set the current position and return
-        #[cfg(target_os = "vexos")]
+        // #[cfg(target_os = "vexos")]
         let mut position = self.motor.position()?.as_degrees();
-        #[cfg(not(target_os = "vexos"))]
-        let mut position = crate::opcontrol::DRIVE_POS.lock_blocking()[self.motor.port_number() as usize - 1];
-        #[cfg(target_os = "vexos")]
+        // #[cfg(not(target_os = "vexos"))]
+        // let mut position = crate::opcontrol::DRIVE_POS.lock_blocking()[self.motor.port_number() as usize - 1];
+        // #[cfg(target_os = "vexos")]
         if self.last_update == LowResolutionTime::EPOCH {
             self.last_update = now;
             self.position = position;
@@ -188,9 +188,9 @@ impl FilteredMotor {
         self.last_update = now;
 
         // Temporary variables for position and velocity
-        #[cfg(target_os = "vexos")] {
+        // #[cfg(target_os = "vexos")] {
             position = self.motor.position().unwrap().as_degrees();
-        }
+        // }
         let mut velocity = (position - self.position) / dt;
         
         // Apply the currently set filter to the motor's position, and if used, position to get a consistent
@@ -218,15 +218,15 @@ impl FilteredMotor {
         // If there's a velocity target, use the user-defined motor PI+FF controller to try and reach it
         if let Some(target) = self.velocity_target {
             let mut pid_out = self.vel_pid.update_dcff(velocity, target);
-            if pid_out.is_nan() && !target.is_nan() && !velocity.is_nan() {
-               // println!("uh oh {target:.3}, {velocity:.3}");
-            }
+            // if pid_out.is_nan() && !target.is_nan() && !velocity.is_nan() {
+            //    // println!("uh oh {target:.3}, {velocity:.3}");
+            // }
             pid_out = pid_out.clamp_magnitude(1.0) * self.motor.max_voltage();
-            #[cfg(not(target_os = "vexos"))] {
-                use crate::opcontrol::DRIVE_VOLTS;
-                DRIVE_VOLTS.lock_blocking()[self.port_number() as usize - 1] = pid_out;
-            }
-            #[cfg(target_os = "vexos")]
+            // #[cfg(not(target_os = "vexos"))] {
+            //     use crate::opcontrol::DRIVE_VOLTS;
+            //     DRIVE_VOLTS.lock_blocking()[self.port_number() as usize - 1] = pid_out;
+            // }
+            // #[cfg(target_os = "vexos")]
             let _ = self.motor.set_voltage(pid_out);
         }
         Ok(())
@@ -236,10 +236,10 @@ impl FilteredMotor {
     /// Takes in a percentage of max voltage, from -1.0 to 1.0, and handles multiplication by motor.max_voltage()
     pub fn set_voltage(&mut self, volts: f64) -> Result<(), PortError> {
         self.velocity_target = None;
-        #[cfg(not(target_os = "vexos"))] {
-            use crate::opcontrol::DRIVE_VOLTS;
-            DRIVE_VOLTS.lock_blocking()[self.port_number() as usize - 1] = volts;
-        }
+        // #[cfg(not(target_os = "vexos"))] {
+        //     use crate::opcontrol::DRIVE_VOLTS;
+        //     DRIVE_VOLTS.lock_blocking()[self.port_number() as usize - 1] = volts;
+        // }
         self.motor.set_voltage(volts)?;
         Ok(())
     }
@@ -276,16 +276,16 @@ impl FilteredMotor {
     /// Reset the position of the motor to 0
     pub fn reset_position(&mut self) -> Result<(), PortError> {
         self.position = 0.0;
-        #[cfg(target_os = "vexos")]
+        // #[cfg(target_os = "vexos")]
         return self.motor.reset_position();
-        #[cfg(not(target_os = "vexos"))]
-        return {
-            use crate::opcontrol::DRIVE_POS;
-            if let Some(mut p) = DRIVE_POS.try_lock() {
-                p[self.motor.port_number() as usize] = 0.0;
-            }
-            Ok(())
-        }
+        // #[cfg(not(target_os = "vexos"))]
+        // return {
+        //     use crate::opcontrol::DRIVE_POS;
+        //     if let Some(mut p) = DRIVE_POS.try_lock() {
+        //         p[self.motor.port_number() as usize] = 0.0;
+        //     }
+        //     Ok(())
+        // }
     }
 
     pub fn target(&self) -> MotorControl {
@@ -357,17 +357,17 @@ impl Encoder for FilteredMotor {
     type Error = PortError;
 
     fn position(&self) -> Result<Angle, Self::Error> {
-        #[cfg(target_os="vexos")] {
+        // #[cfg(target_os="vexos")] {
         self.motor.validate_port()?;
         return Ok(Angle::from_degrees(self.position));
-        }
-        #[cfg(not(target_os="vexos"))]
-        return Ok({
-            use crate::opcontrol::DRIVE_POS;
-            use vexide::smart::SmartDevice;
-        
-            Angle::from_degrees(DRIVE_POS.lock_blocking()[self.motor.port_number() as usize - 1])
-        });
+        // }
+        // #[cfg(not(target_os="vexos"))]
+        // return Ok({
+        //     use crate::opcontrol::DRIVE_POS;
+        //     use vexide::smart::SmartDevice;
+        // 
+        //     Angle::from_degrees(DRIVE_POS.lock_blocking()[self.motor.port_number() as usize - 1])
+        // });
     }
 
     fn encoder_type(&self) -> EncoderType {

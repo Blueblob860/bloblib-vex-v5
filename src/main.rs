@@ -11,13 +11,13 @@ struct Robot {
 
 impl Compete for Robot {
     async fn autonomous(&mut self) {
-        println!("Autonomous!");
-
-        let mut profile = TrapMotionProfile::new(vec![
-            Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0))
-        ], 49.7387108135/5.0, 74.6080662203/5.0, 49.7387108135/5.0);
-        profile.build_cache_async(10.625, 0.5 * 6.5).await;
-        self.chassis.ramsete_follow(profile, 14000.0, RamseteParams { .. }).await;
+        // println!("Autonomous!");
+// 
+        // let mut profile = TrapMotionProfile::new(vec![
+        //     Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0))
+        // ], 49.7387108135/5.0, 74.6080662203/5.0, 49.7387108135/5.0);
+        // profile.build_cache_async(10.625, 0.5 * 6.5).await;
+        // self.chassis.ramsete_follow(profile, 14000.0, RamseteParams { .. }).await;
         //self.chassis.tank(1.0,1.0, true).await;
         // self.chassis.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(200.0); });
         // self.chassis.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(200.0); });
