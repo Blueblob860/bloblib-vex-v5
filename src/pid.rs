@@ -57,7 +57,7 @@ pub struct PidBuilder {
     pub small_error: f64 = 1.0, pub small_error_timeout: f64 = 1000.0,
     pub large_error: f64 = 5.0, pub large_error_timeout: f64 = 4000.0,
 
-    pub ks: f64 = 1.04549520594, pub kv: f64 = 0.941565880772, pub ka: f64 = 0.109389029978,
+    pub ks: f64 = 0.0866635800675, pub kv: f64 = 0.150553303677, pub ka: f64 = 0.00353890669164,
     pub fb_mask: f64 = 0.03,
 }
 
@@ -159,11 +159,11 @@ impl Pid {
             + (self.ki * self.integral / 100.0)) * fb_mask
             // Static friction coefficient, try and leave this a lil
             // lower than necessary to account for tolerances
-            + (self.ks * vel_target.signum() / 100.0)
+            + (self.ks * vel_target.signum())
             // Velocity coefficent, how much voltage do you need to maintain x velocity units
-            + (self.kv * vel_target / 100.0)
+            + (self.kv / 100.0 * vel_target)
             // Acceleration coefficent, how much voltage do you need to maintain an acceleration
-            + (self.ka * 200.0 / 100.0)
+            + (self.ka / 100.0 * accel)
     }
 
     /// Reset this `Pid`, along with the associated slew state and [`ExitCondition`]s

@@ -43,8 +43,8 @@ impl EmaFilter {
     }
 
     /// Standalone EMA Filter that doesn't require the creation of a wrapper struct
-    pub fn ema(prev: f64, now: f64, smooth: f64, dt: f64) -> f64 {
-        prev + (1.0 - (dt / smooth)).exp() * (now - prev)
+    pub fn ema(now: f64, prev: f64, smooth: f64, dt: f64) -> f64 {
+        prev + (1.0 - (dt / smooth)).exp().clamp(0.0, 1.0) * (now - prev)
     }
 }
 

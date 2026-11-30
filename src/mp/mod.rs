@@ -20,7 +20,7 @@ pub struct TrapMotionProfile {
     daccel: f64 = 0.0,
     dcoast: f64 = 0.0,
     ddecel: f64 = 0.0,
-    pub cache: Vec<(f64, Point, f64, (f64, f64))> = vec![],
+    pub cache: Vec<(f64, Point, f64, (f64, f64, f64))> = vec![],
     last_sample: usize = 0
 }
 
@@ -65,14 +65,15 @@ impl TrapMotionProfile {
     /// Constrained by the maximum linear velocity while turning and the maximum speed while turning
     /// 
     /// Takes both a distance and t value to reduce redundant computation
-    pub fn get_max_vels(&self, dist: f64, t: f64, track_width: f64, horizontal_drift: f64) -> (f64, f64) {
+    pub fn get_max_vels(&self, dist: f64, t: f64, track_width: f64, horizontal_drift: f64) -> (f64, f64, f64) {
         let max_vel = self.get_raw_max_vel(dist);
         let curvature = self.curves[(t.floor() as usize).min(self.curves.len() - 1)].sample_curvature(t.rem_euclid(1.0));
         let cv_abs = curvature.abs();
         let linear = ((2.0 * max_vel) / (2.0 + track_width * cv_abs).max(1E-6))
             .min((9.81 * horizontal_drift / cv_abs.max(1E-6)).sqrt());
         let angular = curvature * linear;
-        (linear, angular)
+        // print!("({dist:.3},{angular:.3}),");
+        (linear, angular, curvature)
     }
 
     fn sample(&self, dist: f64, prev_time: f64) -> f64 {
@@ -145,7 +146,7 @@ impl TrapMotionProfile {
     /// If the time is out of bounds then this will return None
     /// 
     /// Output is of the format Pos, Heading, Linear Vel, Angular Vel
-    pub fn sample_cache(&mut self, t: f64) -> Option<(Point, f64, f64, f64)> {
+    pub fn sample_cache(&mut self, t: f64) -> Option<(Point, f64, f64, f64, f64)> {
         if t >= self.cache.last()?.0 || t < 0.0 { return None; }
         let mut sample_pos = self.last_sample;
         while self.cache[sample_pos + 1].0 < t { sample_pos += 1; }
@@ -156,7 +157,8 @@ impl TrapMotionProfile {
         let sample_heading = cache_lower.2 + sample_t * (cache_upper.2 - cache_lower.2);
         let sample_linear = cache_lower.3.0 + sample_t * (cache_upper.3.0 - cache_lower.3.0);
         let sample_angular = cache_lower.3.1 + sample_t * (cache_upper.3.1 - cache_lower.3.1);
-        Some((sample_pos, sample_heading, sample_linear, sample_angular))
+        let sample_curvature = cache_lower.3.2 + sample_t * (cache_upper.3.2 - cache_lower.3.2);
+        Some((sample_pos, sample_heading, sample_linear, sample_angular, sample_curvature))
     }
 }
 

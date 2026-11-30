@@ -11,17 +11,17 @@ struct Robot {
 
 impl Compete for Robot {
     async fn autonomous(&mut self) {
-        // println!("Autonomous!");
-// 
-        // let mut profile = TrapMotionProfile::new(vec![
-        //     Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0))
-        // ], 49.7387108135/5.0, 74.6080662203/5.0, 49.7387108135/5.0);
-        // profile.build_cache_async(10.625, 0.5 * 6.5).await;
-        // self.chassis.ramsete_follow(profile, 14000.0, RamseteParams { .. }).await;
-        //self.chassis.tank(1.0,1.0, true).await;
-        // self.chassis.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(200.0); });
-        // self.chassis.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(200.0); });
-        //sleep(Duration::from_millis(250)).await;
+        println!("Autonomous!");
+
+        let mut profile = TrapMotionProfile::new(vec![
+            Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0))
+        ], 49.7387108135 * 0.5, 74.6080662203, 49.7387108135 * 0.5);
+        profile.build_cache_async(10.625, 0.5 * 6.5).await;
+        self.chassis.ramsete_follow(profile, 14000.0, RamseteParams { .. }).await;
+        // self.chassis.tank(1.0/12.0, 1.0/12.0, true).await;
+        // self.chassis.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(600.0); });
+        // self.chassis.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(600.0); });
+        // sleep(Duration::from_millis(1000)).await;
         //let mut timer = Instant::now();
         //self.chassis.move_to_pose(12.0, 12.0, 0.0, 5000.0, MoveToPoseParams { asyn: false, .. }).await;
         //self.chassis.wait_until_distance(5.0).await;
@@ -80,7 +80,7 @@ impl Compete for Robot {
 
 #[vexide::main]
 async fn main(peripherals: Peripherals) {
-    let motor_pid = PidBuilder { kp: 0.469803558258, ki: 4.03542079855, .. };
+    let motor_pid = PidBuilder { kp: 0.0855354524389, ki: 4.13478752702, .. };
     // Drivetrain struct
     let drive = Drivetrain::new(
         // Left Side Motors
@@ -95,7 +95,7 @@ async fn main(peripherals: Peripherals) {
             Motor::new_filtered(peripherals.port_9, Gearset::Blue, Direction::Forward, motor_pid.into(), FilterType::EmaFilter(EmaFilter::default())),
             Motor::new_filtered(peripherals.port_20, Gearset::Blue, Direction::Reverse, motor_pid.into(), FilterType::EmaFilter(EmaFilter::default()))
         ],
-        10.675, // Track Width
+        10.625, // Track Width
         3.25, // Wheel Size
         36.0/48.0, // Gear Ratio (600 -> 360)
         1.0 // Horizontal Drift, 8.0 for tractions, 2.0 for omnis

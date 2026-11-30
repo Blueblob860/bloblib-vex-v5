@@ -10,7 +10,7 @@ pub struct RamseteParams {
     pub local: bool = false,
     pub reset_local: bool = false,
     pub b: f64 = 2.0,
-    pub z: f64 = 0.5,
+    pub z: f64 = 0.7,
 }
 
 /// The control law for RAMSETE
@@ -22,7 +22,7 @@ pub struct RamseteParams {
 pub fn ramsete(b: f64, zeta: f64, linear: f64, angular: f64, err_xy: Point, err_theta: f64) -> (f64, f64) {
     let k = 2.0 * zeta * (angular * angular + b * linear * linear).sqrt();
     let adj_linear = linear * err_theta.cos() + k * err_xy.y;
-    let adj_angular = angular + k * err_theta + if err_theta.abs() <= 1E-6 { 0.0 } else { -b * linear * err_theta.sin() * err_xy.x / err_theta };
+    let adj_angular = angular + k * err_theta - b * linear * err_xy.x * if err_theta.abs() <= 1E-6 { 1.0 } else { err_theta.sin() / err_theta };
     (adj_linear, adj_angular)
 }
 
@@ -53,12 +53,12 @@ impl Chassis {
         let track_width = drive.track_width;
         drop(drive);
 
+        // let (mut prev_lin, mut prev_ang) = (0.0, 0.0);
+
         while !timer.is_done() {
             pose = self.update_distance(pose, params.local, true, false).await;
-            // print!("{:.3},{:.3},{:.3},", pose.x, pose.y, pose.theta);
-
-            let sample = profile.sample_cache(timer.get_time_passed() / 1000.0);
-
+            print!("{:.3},{:.3},{:.3},", pose.x, pose.y, pose.theta);
+            
             let motion_running = *self.motion_running.lock().await;
             if !motion_running.1 { timer.resume(); } else {
                 self.tank(0.0, 0.0, true).await;
@@ -66,36 +66,42 @@ impl Chassis {
                 sleep(Duration::from_millis(10)).await;
                 continue;
             }
+
+            let sample = profile.sample_cache(timer.get_time_passed() / 1000.0);
             if !motion_running.0 || sample.is_none() {
                 break;
             }
             
             let sample = sample.unwrap();
             let e_pos = sample.0 - (pose.x, pose.y).into();
-            let e_heading = angle_error(sample.1, pose.theta, true, crate::math::AngularDirection::Auto);
             let e_pos_t: Point = (e_pos.x * (-pose.theta).cos() + e_pos.y * (-pose.theta).sin(),
                 -e_pos.x * (-pose.theta).sin() + e_pos.y * (-pose.theta).cos()).into();
+            let e_heading = -angle_error(sample.1, pose.theta, true, crate::math::AngularDirection::Auto);
 
-            let (adj_linear, adj_angular) = ramsete(params.b, params.z, sample.2 * 2.15, sample.3 * 2.65, e_pos_t, e_heading);    
-            //let (mut adj_linear, mut adj_angular) = (sample.2, sample.3);
-            // adj_linear *= 2.15;
-            // adj_angular *= 2.65;
-            let mut left = adj_linear - (track_width * adj_angular) / 2.0;
-            let mut right = adj_linear + (track_width * adj_angular) / 2.0;
+            let (linear_out, angular_out) = ramsete(params.b, params.z, sample.2, sample.3, e_pos_t, e_heading);
+            // let (linear_out, angular_out) = (sample.2, sample.3);
+            // let local_speed = self.get_speed(true, true, false).await;
+            // print!("({:.4},{:.3},{:.3}),", timer.get_time_passed(), local_speed.y, local_speed.theta);
+            // (prev_lin, prev_ang) = (linear_out, angular_out);
+
+            let mut left = linear_out - angular_out * track_width / 2.0;
+            let mut right = linear_out + angular_out * track_width / 2.0;
             
-            let scale = adj_linear.abs() + adj_angular.abs();
+            let scale = linear_out.abs() + angular_out.abs();
             if scale > max_vel {
                 left *= max_vel / scale;
                 right *= max_vel / scale;
             }
-            left *= 60.0 / (3.25 * f64::consts::PI) * 48.0/36.0;
-            right *= 60.0 / (3.25 * f64::consts::PI) * 48.0/36.0;
-            // print!("{:.3},{:.3},{:.3},", left, right, timer.get_time_passed() / 1000.0);
+
+            left *= 600.0 / max_vel;
+            right *= 600.0 / max_vel;
+
+            print!("{:.3},{:.3},{:.3},", left, right, timer.get_time_passed() / 1000.0);
             
             self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(left); });
             self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(right); });
             
-            sleep(Duration::from_millis(10)).await;
+            sleep(Duration::from_millis(5)).await;
         }
 
         self.end_motion().await;

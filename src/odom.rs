@@ -212,114 +212,115 @@ impl OdomLoop {
         self.local_pose.theta += delta_heading;
         
         let now = Instant::now();
-        let dt = self.prev_update.elapsed().as_secs_f64() * 100.0;
+        let dt = self.prev_update.elapsed().as_secs_f64();
         self.prev_update = now;
 
         // Update the speed and local speed of the robot, filtered through an EMA filter
-        self.speed.x = EmaFilter::ema((self.pose.x - prev_pose.x) / dt, self.speed.x, 0.05, dt);
-        self.speed.y = EmaFilter::ema((self.pose.y - prev_pose.y) / dt, self.speed.y, 0.05, dt);
-        self.speed.theta = EmaFilter::ema((self.pose.theta - prev_pose.theta) / dt, self.speed.theta, 0.05, dt);
+        self.speed.x = EmaFilter::ema((self.pose.x - prev_pose.x) / dt, self.speed.x, 0.005, dt);
+        self.speed.y = EmaFilter::ema((self.pose.y - prev_pose.y) / dt, self.speed.y, 0.005, dt);
+        self.speed.theta = EmaFilter::ema((self.pose.theta - prev_pose.theta) / dt, self.speed.theta, 0.005, dt);
 
-        self.local_speed.x = EmaFilter::ema(delta_lx / dt, self.local_speed.x, 0.05, dt);
-        self.local_speed.y = EmaFilter::ema(delta_ly / dt, self.local_speed.y, 0.05, dt);
-        self.local_speed.theta = EmaFilter::ema(delta_heading / dt, self.local_speed.theta, 0.05, dt);
+        self.local_speed.x = EmaFilter::ema(delta_lx / dt, self.local_speed.x, 0.95, 1000.0 * dt);
+        self.local_speed.y = EmaFilter::ema(delta_ly / dt, self.local_speed.y, 0.95, 1000.0 * dt);
+        self.local_speed.theta = EmaFilter::ema(delta_heading / dt, self.local_speed.theta, 0.95, 1000.0 * dt);
+        // print!("({:.4},{:.3},{:.3}),", dt, self.local_speed.y, self.local_speed.theta);
     }
 
     pub(crate) async fn odom_loop(odom_task: Rc<RwLock<OdomLoop>>) -> Task<()> {
         if odom_task.read().await.running { return vexide::prelude::spawn( async move {} ); }
         odom_task.write().await.running = true;
         vexide::prelude::spawn(async move {
-            // #[cfg(not(target_os = "vexos"))]
-            // let mut last_physics_update = Instant::now();
+            #[cfg(not(target_os = "vexos"))]
+            let mut last_physics_update = Instant::now();
             loop {
                 odom_task.write().await.update().await;
-                sleep(Duration::from_millis(10)).await;
-                // #[cfg(not(target_os = "vexos"))]
-                // {
-                //     let mass = 6.5;
-                //     let wheel_dia = (2.75 * 2.54) / 100.0;
-                //     let n_wheel = 9.81 * mass / 4.0;
-                //     let coeff_rolling_res = 0.0091;
-                //     let coeff_visc_frict = 0.025;
-                //     let update = Instant::now();
-                //     let dt = update.duration_since(last_physics_update).as_secs_f64();
-                //     last_physics_update = update;
-// 
-                //     use crate::opcontrol::{DRIVE_POS, DRIVE_VEL, DRIVE_VOLTS};
-                //     use vexide::smart::SmartDevice;
-// 
-                //     let odom = odom_task.read().await;
-                //     let mut drive = odom.drivetrain.write().await;
-                //     let volts = DRIVE_VOLTS.lock().await;
-                //     let mut vel = DRIVE_VEL.lock().await;
-                //     let mut pos = DRIVE_POS.lock().await;
-// 
-                //     let (mut left_torque, mut left_velocity) = drive.left_motors.iter().fold((0.0, 0.0), |j, m| {
-                //         let port = m.motor.port_number() as usize - 1;
-                //         let rpm = vel[port] / (wheel_dia * f64::consts::PI) * 60.0;
-                //         let torque = match m.motor.motor_type() {
-                //             vexide::smart::motor::MotorType::Exp => {
-                //                 let back_emf = (f64::consts::TAU * rpm) / (60. * 4.0);
-                //                 let current = ((volts[port] - back_emf) / 2.4).clamp_magnitude(2.5);
-                //                 0.18 * current
-                //             },
-                //             vexide::smart::motor::MotorType::V5 => {
-                //                 let back_emf = (f64::consts::TAU * rpm) / (60. * 6.);
-                //                 let current = ((volts[port] - back_emf) / 3.).clamp_magnitude(2.5);
-                //                 0.14 * current
-                //             },
-                //         };
-                //         (j.0 + torque, j.1 + vel[port])
-                //     });
-                //     left_velocity /= drive.left_motors.len() as f64;
-                //     let left_rolling_res = left_velocity.signum() * left_torque.abs().min(coeff_rolling_res * n_wheel);
-                //     left_torque -= left_rolling_res + coeff_visc_frict * left_velocity;
-// 
-                //     let (mut right_torque, mut right_velocity) = drive.right_motors.iter().fold((0.0, 0.0), |j, m| {
-                //         let port = m.motor.port_number() as usize - 1;
-                //         let rpm = vel[port] / (wheel_dia * f64::consts::PI) * 60.0;
-                //         let torque = match m.motor.motor_type() {
-                //             vexide::smart::motor::MotorType::Exp => {
-                //                 let back_emf = (f64::consts::TAU * rpm) / (60. * 4.0);
-                //                 let current = ((volts[port] - back_emf) / 2.4).clamp_magnitude(2.5);
-                //                 0.18 * current
-                //             },
-                //             vexide::smart::motor::MotorType::V5 => {
-                //                 let back_emf = (f64::consts::TAU * rpm) / (60. * 6.);
-                //                 let current = ((volts[port] - back_emf) / 3.).clamp_magnitude(2.5);
-                //                 //print!("{:.2}, {:.2}, {:.2}; ", volts[port], back_emf, current);
-                //                 0.14 * current
-                //             },
-                //         };
-                //         (j.0 + torque, j.1 + vel[port])
-                //     });
-                //     // println!();
-                //     right_velocity /= drive.right_motors.len() as f64;
-                //     let right_rolling_res = right_velocity.signum() * right_torque.abs().min(coeff_rolling_res * n_wheel);
-                //     right_torque -= right_rolling_res + coeff_visc_frict * right_velocity;
-// 
-                //     let left_momentum = 0.007179212477616782 * left_velocity + 0.0039061578348832176 * right_velocity + left_torque * dt;
-                //     let right_momentum = 0.0039061578348832176 * left_velocity + 0.007179212477616782 * right_velocity + right_torque * dt;
-// 
-                //     left_velocity = 197.8669892961124 * left_momentum - 107.65800467857663 * right_momentum;
-                //     right_velocity = -107.65800467857663 * left_momentum + 197.8669892961124 * right_momentum;
-                //     // print!("({left_velocity:.2},{right_velocity:.2}),");
-// 
-                //     drive.left_motors.iter_mut().for_each(|m| {
-                //         let port = m.motor.port_number() as usize - 1;
-                //         pos[port] += vel[port] * (180.0) / (wheel_dia * f64::consts::PI * f64::consts::PI) * dt;
-                //         vel[port] = left_velocity;
-                //     });
-// 
-                //     drive.right_motors.iter_mut().for_each(|m| {
-                //         let port = m.motor.port_number() as usize - 1;
-                //         pos[port] += vel[port] * (180.0) / (wheel_dia * f64::consts::PI * f64::consts::PI) * dt;
-                //         vel[port] = right_velocity;
-                //         // print!("{:.0}, {:.2}; ", pos[port], vel[port] / (wheel_dia * f64::consts::PI) * 60.0);
-                //     });
-                //     // println!("{:.2} {:.2}", left_velocity / (wheel_dia * f64::consts::PI) * 60.0, right_velocity / (wheel_dia * f64::consts::PI) * 60.0);
-                //     // println!("{:.2} {:.2}", pos[2], pos[7]);
-                // }
+                sleep(Duration::from_micros(500)).await;
+                #[cfg(not(target_os = "vexos"))]
+                {
+                    let mass = 6.5;
+                    let wheel_dia = (2.75 * 2.54) / 100.0;
+                    let n_wheel = 9.81 * mass / 4.0;
+                    let coeff_rolling_res = 0.0091;
+                    let coeff_visc_frict = 0.025;
+                    let update = Instant::now();
+                    let dt = update.duration_since(last_physics_update).as_secs_f64();
+                    last_physics_update = update;
+
+                    use crate::opcontrol::{DRIVE_POS, DRIVE_VEL, DRIVE_VOLTS};
+                    use vexide::smart::SmartDevice;
+
+                    let odom = odom_task.read().await;
+                    let mut drive = odom.drivetrain.write().await;
+                    let volts = DRIVE_VOLTS.lock().await;
+                    let mut vel = DRIVE_VEL.lock().await;
+                    let mut pos = DRIVE_POS.lock().await;
+
+                    let (mut left_torque, mut left_velocity) = drive.left_motors.iter().fold((0.0, 0.0), |j, m| {
+                        let port = m.motor.port_number() as usize - 1;
+                        let rpm = vel[port] / (wheel_dia * f64::consts::PI) * 60.0;
+                        let torque = match m.motor.motor_type() {
+                            vexide::smart::motor::MotorType::Exp => {
+                                let back_emf = (f64::consts::TAU * rpm) / (60. * 4.0);
+                                let current = ((volts[port] - back_emf) / 2.4).clamp_magnitude(2.5);
+                                0.18 * current
+                            },
+                            vexide::smart::motor::MotorType::V5 => {
+                                let back_emf = (f64::consts::TAU * rpm) / (60. * 6.);
+                                let current = ((volts[port] - back_emf) / 3.).clamp_magnitude(2.5);
+                                0.14 * current
+                            },
+                        };
+                        (j.0 + torque, j.1 + vel[port])
+                    });
+                    left_velocity /= drive.left_motors.len() as f64;
+                    let left_rolling_res = left_velocity.signum() * left_torque.abs().min(coeff_rolling_res * n_wheel);
+                    left_torque -= left_rolling_res + coeff_visc_frict * left_velocity;
+
+                    let (mut right_torque, mut right_velocity) = drive.right_motors.iter().fold((0.0, 0.0), |j, m| {
+                        let port = m.motor.port_number() as usize - 1;
+                        let rpm = vel[port] / (wheel_dia * f64::consts::PI) * 60.0;
+                        let torque = match m.motor.motor_type() {
+                            vexide::smart::motor::MotorType::Exp => {
+                                let back_emf = (f64::consts::TAU * rpm) / (60. * 4.0);
+                                let current = ((volts[port] - back_emf) / 2.4).clamp_magnitude(2.5);
+                                0.18 * current
+                            },
+                            vexide::smart::motor::MotorType::V5 => {
+                                let back_emf = (f64::consts::TAU * rpm) / (60. * 6.);
+                                let current = ((volts[port] - back_emf) / 3.).clamp_magnitude(2.5);
+                                //print!("{:.2}, {:.2}, {:.2}; ", volts[port], back_emf, current);
+                                0.14 * current
+                            },
+                        };
+                        (j.0 + torque, j.1 + vel[port])
+                    });
+                    // println!();
+                    right_velocity /= drive.right_motors.len() as f64;
+                    let right_rolling_res = right_velocity.signum() * right_torque.abs().min(coeff_rolling_res * n_wheel);
+                    right_torque -= right_rolling_res + coeff_visc_frict * right_velocity;
+
+                    let left_momentum = 0.007179212477616782 * left_velocity + 0.0039061578348832176 * right_velocity + left_torque * dt;
+                    let right_momentum = 0.0039061578348832176 * left_velocity + 0.007179212477616782 * right_velocity + right_torque * dt;
+
+                    left_velocity = 197.8669892961124 * left_momentum - 107.65800467857663 * right_momentum;
+                    right_velocity = -107.65800467857663 * left_momentum + 197.8669892961124 * right_momentum;
+                    // print!("({left_velocity:.2},{right_velocity:.2}),");
+
+                    drive.left_motors.iter_mut().for_each(|m| {
+                        let port = m.motor.port_number() as usize - 1;
+                        pos[port] += vel[port] / (wheel_dia * f64::consts::PI) * 360.0 * dt;
+                        vel[port] = left_velocity;
+                    });
+
+                    drive.right_motors.iter_mut().for_each(|m| {
+                        let port = m.motor.port_number() as usize - 1;
+                        pos[port] += vel[port] / (wheel_dia * f64::consts::PI) * 360.0 * dt;
+                        vel[port] = right_velocity;
+                        // print!("{:.0}, {:.2}; ", pos[port], vel[port] / (wheel_dia * f64::consts::PI) * 60.0);
+                    });
+                    // println!("{:.2} {:.2}", left_velocity / (wheel_dia * f64::consts::PI) * 60.0, right_velocity / (wheel_dia * f64::consts::PI) * 60.0);
+                    // println!("{:.2} {:.2}", pos[2], pos[7]);
+                }
             }
         })
     }

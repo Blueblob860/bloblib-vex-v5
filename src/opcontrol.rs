@@ -5,12 +5,12 @@ use crate::chassis::Chassis;
 
 // Used to be for testing purposes, working on a simulator using RoboScope
 // and vex-sdk-desktop to replace this and add proper physics support
-// #[cfg(not(target_os="vexos"))]
-// pub(crate) static DRIVE_POS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
-// #[cfg(not(target_os="vexos"))]
-// pub(crate) static DRIVE_VEL: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
-// #[cfg(not(target_os="vexos"))]
-// pub(crate) static DRIVE_VOLTS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
+#[cfg(not(target_os="vexos"))]
+pub(crate) static DRIVE_POS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
+#[cfg(not(target_os="vexos"))]
+pub(crate) static DRIVE_VEL: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
+#[cfg(not(target_os="vexos"))]
+pub(crate) static DRIVE_VOLTS: Mutex<[f64; 21]> = Mutex::new([0.0; 21]);
 
 impl Chassis {
     //#[cfg(target_os="vexos")]
