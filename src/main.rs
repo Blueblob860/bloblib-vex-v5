@@ -14,8 +14,9 @@ impl Compete for Robot {
         println!("Autonomous!");
 
         let mut profile = TrapMotionProfile::new(vec![
-            Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0))
-        ], 49.7387108135 * 0.5, 74.6080662203, 49.7387108135 * 0.5);
+            Curve::new((0.0, 0.0), (0.0, 12.0), (12.0, 0.0), (12.0, 12.0)),
+            Curve::new((12.0, 12.0), (12.0, 18.0), (18.0, 18.0), (18.0, 12.0)),
+        ], 49.7387108135, 74.6080662203, 49.7387108135);
         profile.build_cache_async(10.625, 0.5 * 6.5).await;
         self.chassis.ramsete_follow(profile, 14000.0, RamseteParams { .. }).await;
         // self.chassis.tank(1.0/12.0, 1.0/12.0, true).await;

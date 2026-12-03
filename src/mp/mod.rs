@@ -20,7 +20,7 @@ pub struct TrapMotionProfile {
     daccel: f64 = 0.0,
     dcoast: f64 = 0.0,
     ddecel: f64 = 0.0,
-    pub cache: Vec<(f64, Point, f64, (f64, f64, f64))> = vec![],
+    pub cache: Vec<(f64, Point, f64, (f64, f64))> = vec![],
     last_sample: usize = 0
 }
 
@@ -65,7 +65,7 @@ impl TrapMotionProfile {
     /// Constrained by the maximum linear velocity while turning and the maximum speed while turning
     /// 
     /// Takes both a distance and t value to reduce redundant computation
-    pub fn get_max_vels(&self, dist: f64, t: f64, track_width: f64, horizontal_drift: f64) -> (f64, f64, f64) {
+    pub fn get_max_vels(&self, dist: f64, t: f64, track_width: f64, horizontal_drift: f64) -> (f64, f64) {
         let max_vel = self.get_raw_max_vel(dist);
         let curvature = self.curves[(t.floor() as usize).min(self.curves.len() - 1)].sample_curvature(t.rem_euclid(1.0));
         let cv_abs = curvature.abs();
@@ -73,7 +73,7 @@ impl TrapMotionProfile {
             .min((9.81 * horizontal_drift / cv_abs.max(1E-6)).sqrt());
         let angular = curvature * linear;
         // print!("({dist:.3},{angular:.3}),");
-        (linear, angular, curvature)
+        (linear, angular)
     }
 
     fn sample(&self, dist: f64, prev_time: f64) -> f64 {
@@ -122,22 +122,20 @@ impl TrapMotionProfile {
         let mut dist = 0.0;
         let mut last_vel = self.get_max_vels(dist, 0.0, track_width, horizontal_drift);
         let mut d1 = self.curves[0].sample_d1(0.0);
-        let mut prev_t = 0.0;
+        let mut t: f64 = 0.0;
         self.cache.push((time, self.curves[0].a, d1.x.atan2(d1.y), last_vel));
         while dist < self.curve_len {
             let sample_dist = self.sample_dist.min(self.curve_len - dist);
             dist += sample_dist;
-            let new_t = self.sample(dist, prev_t);
-            let new_t_floor = new_t.floor();
-            if new_t_floor > prev_t.floor() { vexide::prelude::sleep(Duration::from_millis(0)).await; }
-            prev_t = new_t;
-            let vel = self.get_max_vels(dist, prev_t, track_width, horizontal_drift);
+            t += sample_dist / d1.len();
+            let t_floor = t.floor();
+            let vel = self.get_max_vels(dist, t, track_width, horizontal_drift);
             time += sample_dist / (0.5 * (vel.0 + last_vel.0)).max(1E-6);
             last_vel = vel;
-            let curve_ind = (new_t_floor as usize).min(self.curves.len() - 1);
-            d1 = self.curves[curve_ind].sample_d1(prev_t - new_t_floor);
-            self.cache.push((time, self.curves[curve_ind].sample(prev_t - new_t_floor), d1.x.atan2(d1.y), vel));
-            // print!("{time:.3},{:.3},{:.3},{:.3},{:.3},{:.3},",self.curves[curve_ind].sample(prev_t - new_t_floor).x, self.curves[curve_ind].sample(prev_t - new_t_floor).y,d1.x.atan2(d1.y),vel.0,vel.1);
+            let curve_ind = (t_floor as usize).min(self.curves.len() - 1);
+            d1 = self.curves[curve_ind].sample_d1(t - t_floor);
+            self.cache.push((time, self.curves[curve_ind].sample(t - t_floor), d1.x.atan2(d1.y), vel));
+            // print!("{time:.3},{:.3},s{:.3},{:.3},{:.3},{:.3},",self.curves[curve_ind].sample(t - t_floor).x, self.curves[curve_ind].sample(t - t_floor).y,d1.x.atan2(d1.y),vel.0,vel.1);
         }
     }
 
@@ -146,19 +144,19 @@ impl TrapMotionProfile {
     /// If the time is out of bounds then this will return None
     /// 
     /// Output is of the format Pos, Heading, Linear Vel, Angular Vel
-    pub fn sample_cache(&mut self, t: f64) -> Option<(Point, f64, f64, f64, f64)> {
-        if t >= self.cache.last()?.0 || t < 0.0 { return None; }
+    pub fn sample_cache(&mut self, time: f64) -> Option<(Point, f64, f64, f64)> {
+        if time >= self.cache.last()?.0 || time < 0.0 { return None; }
         let mut sample_pos = self.last_sample;
-        while self.cache[sample_pos + 1].0 < t { sample_pos += 1; }
+        while self.cache[sample_pos + 1].0 < time { sample_pos += 1; }
+        self.last_sample = sample_pos;
         let cache_lower = self.cache[sample_pos];
         let cache_upper = self.cache[sample_pos + 1];
-        let sample_t = (t - cache_lower.0) / (cache_lower.0 - cache_upper.0);
+        let sample_t = (time - cache_lower.0) / (cache_upper.0 - cache_lower.0);
         let sample_pos = cache_lower.1 + sample_t * (cache_upper.1 - cache_lower.1);
         let sample_heading = cache_lower.2 + sample_t * (cache_upper.2 - cache_lower.2);
         let sample_linear = cache_lower.3.0 + sample_t * (cache_upper.3.0 - cache_lower.3.0);
         let sample_angular = cache_lower.3.1 + sample_t * (cache_upper.3.1 - cache_lower.3.1);
-        let sample_curvature = cache_lower.3.2 + sample_t * (cache_upper.3.2 - cache_lower.3.2);
-        Some((sample_pos, sample_heading, sample_linear, sample_angular, sample_curvature))
+        Some((sample_pos, sample_heading, sample_linear, sample_angular))
     }
 }
 

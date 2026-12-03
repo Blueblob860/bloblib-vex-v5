@@ -2,6 +2,8 @@ use std::{rc::Rc, time::Instant};
 
 use vexide::sync::RwLock;
 
+use crate::math::vel_filter::EmaFilter;
+
 /// Generalized Pid struct to handle Pid tasks, DC FF tasks,
 /// store early exits, and slew state
 /// Kp, Ki and Kd are for classical closed-loop only Pid control,
@@ -32,8 +34,9 @@ pub struct Pid {
     pub fb_mask: f64 = 0.0,
 
     // State variables
+    prev_target: f64 = 0.0, accel: f64 = 0.0,
     prev_err: f64 = 0.0, prev_slew_err: f64 =  0.0, integral: f64 = 0.0,
-    prev_pid_update: Instant, prev_slew_update: Instant,
+    prev_pid_update: Instant, prev_slew_update: Instant, prev_target_update: Instant,
 }
 
 impl Default for Pid {
@@ -41,6 +44,7 @@ impl Default for Pid {
         Self {
             prev_pid_update: Instant::now(),
             prev_slew_update: Instant::now(),
+            prev_target_update: Instant::now(),
             ..
         }
     }
@@ -57,8 +61,8 @@ pub struct PidBuilder {
     pub small_error: f64 = 1.0, pub small_error_timeout: f64 = 1000.0,
     pub large_error: f64 = 5.0, pub large_error_timeout: f64 = 4000.0,
 
-    pub ks: f64 = 0.0866635800675, pub kv: f64 = 0.150553303677, pub ka: f64 = 0.00353890669164,
-    pub fb_mask: f64 = 0.03,
+    pub ks: f64 = 0.0866635800675, pub kv: f64 = 0.150553303677, pub ka: f64 = 0.00311258366289,
+    pub fb_mask: f64 = 0.9,
 }
 
 impl From<PidBuilder> for Pid {
@@ -74,15 +78,14 @@ impl From<PidBuilder> for Pid {
             int_range: value.int_range,
             small_exit: ExitCondition::new(value.small_error, value.small_error_timeout),
             large_exit: ExitCondition::new(value.large_error, value.large_error_timeout),
-            prev_err: 0.0,
-            prev_slew_err: 0.0,
-            integral: 0.0,
             prev_pid_update: Instant::now(),
             prev_slew_update: Instant::now(),
             ks: value.ks,
             kv: value.kv,
             ka: value.ka,
             fb_mask: value.fb_mask,
+            prev_target_update: Instant::now(),
+            ..
         }
     }
 }
@@ -132,29 +135,35 @@ impl Pid {
     pub fn update_dcff(&mut self, vel: f64, vel_target: f64) -> f64 {
         // Get the delta between this update and the last update to scale integral and acceleration terms
         let now = Instant::now();
-        let dt = self.prev_pid_update.elapsed().as_secs_f64() * 1000.0;
+        let dt = self.prev_pid_update.elapsed().as_secs_f64();
         self.prev_pid_update = now;
 
         // Get the error for the P term, and the accel for the A term
         // Acceleration isn't filtered yet
         let error = vel_target - vel;
-        let accel = (error - self.prev_err) / dt * 10.0;
-        self.prev_err = error;
-
+        if vel_target != self.prev_target {
+            self.accel = (vel_target - self.prev_target) / self.prev_target_update.elapsed().as_secs_f64();
+            self.prev_target_update = Instant::now();
+            self.prev_target = vel_target;
+        }
+        
         // Calculate the integral, uses the same optimizations as traditional PID control
         // It is recommended to not use sign_flip_reset and instead bound integral error more tightly
-        self.integral += error * dt * 0.1;
+        self.integral += error * dt * 100.0;
         if (error.signum() != self.prev_err.signum() && self.sign_flip_reset)
-            || (error.abs() > self.windup_range && self.windup_range != 0.0) {
+          || (error.abs() > self.windup_range && self.windup_range != 0.0) {
             self.integral = 0.0;
         }
         self.integral = self.integral.clamp_magnitude(self.int_range);
+        self.prev_err = error;
         
         // Only use feedback control when the motor has gotten up to speed
         // This can help reduce chatter in the geartrain
-        let fb_mask = (error.abs() * self.fb_mask).tanh();
+        // let fb_mask = (vel.abs() * self.fb_mask).tanh().abs();
+        let fb_mask = 1.0;
         // if error.is_nan() && !vel_target.is_nan() { println!("uh oh"); }
         // Traditional PI loop
+        // print!("({:.0},{:.2},{:.2}),", dt*10000.0, vel, vel_target);
         ((self.kp * error / 100.0)
             + (self.ki * self.integral / 100.0)) * fb_mask
             // Static friction coefficient, try and leave this a lil
@@ -163,7 +172,7 @@ impl Pid {
             // Velocity coefficent, how much voltage do you need to maintain x velocity units
             + (self.kv / 100.0 * vel_target)
             // Acceleration coefficent, how much voltage do you need to maintain an acceleration
-            + (self.ka / 100.0 * accel)
+            + (self.ka / 100.0 * self.accel * dt)
     }
 
     /// Reset this `Pid`, along with the associated slew state and [`ExitCondition`]s

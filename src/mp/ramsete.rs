@@ -1,7 +1,7 @@
 use core::f64;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use vexide::time::sleep;
+use vexide::time::{sleep, sleep_until};
 
 use crate::{chassis::Chassis, math::{angle_error, point::Point}, mp::TrapMotionProfile, timer::Timer};
 
@@ -54,10 +54,12 @@ impl Chassis {
         drop(drive);
 
         // let (mut prev_lin, mut prev_ang) = (0.0, 0.0);
+        let mut last_update;
 
         while !timer.is_done() {
+            last_update = Instant::now();
             pose = self.update_distance(pose, params.local, true, false).await;
-            print!("{:.3},{:.3},{:.3},", pose.x, pose.y, pose.theta);
+            // print!("{:.3},{:.3},{:.3},", pose.x, pose.y, pose.theta);
             
             let motion_running = *self.motion_running.lock().await;
             if !motion_running.1 { timer.resume(); } else {
@@ -80,9 +82,6 @@ impl Chassis {
 
             let (linear_out, angular_out) = ramsete(params.b, params.z, sample.2, sample.3, e_pos_t, e_heading);
             // let (linear_out, angular_out) = (sample.2, sample.3);
-            // let local_speed = self.get_speed(true, true, false).await;
-            // print!("({:.4},{:.3},{:.3}),", timer.get_time_passed(), local_speed.y, local_speed.theta);
-            // (prev_lin, prev_ang) = (linear_out, angular_out);
 
             let mut left = linear_out - angular_out * track_width / 2.0;
             let mut right = linear_out + angular_out * track_width / 2.0;
@@ -96,12 +95,12 @@ impl Chassis {
             left *= 600.0 / max_vel;
             right *= 600.0 / max_vel;
 
-            print!("{:.3},{:.3},{:.3},", left, right, timer.get_time_passed() / 1000.0);
+            // print!("{:.3},{:.3},{:.3},", left, right, timer.get_time_passed() / 1000.0);
             
             self.drivetrain.write().await.left_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(left); });
             self.drivetrain.write().await.right_motors.iter_mut().for_each(|m| { let _ = m.move_velocity(right); });
             
-            sleep(Duration::from_millis(5)).await;
+            sleep_until(last_update + Duration::from_millis(10)).await;
         }
 
         self.end_motion().await;
